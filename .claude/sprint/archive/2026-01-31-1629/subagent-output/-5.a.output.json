@@ -1,0 +1,51 @@
+{
+  "story_id": "5",
+  "validation_id": "-5",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-01-31T17:45:30Z",
+  "structural_checks": {
+    "A": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "B": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "C": {
+      "passed": false,
+      "blocking": true,
+      "blocked": false
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "test_output"
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "coverage_report"
+    }
+  },
+  "blocked_checks": [
+    "D",
+    "J"
+  ],
+  "blocked_reason": "missing_test_output_and_coverage_report",
+  "error_signatures": [
+    "ValidationError:acceptance_criteria:AC-5.1:missing_test_traceability:P0 acceptance criteria without test coverage",
+    "ValidationError:acceptance_criteria:AC-5.2:missing_test_traceability:P0 acceptance criteria without test coverage",
+    "ValidationError:acceptance_criteria:AC-5.3:missing_test_traceability:P0 acceptance criteria without test coverage"
+  ],
+  "convergence": {
+    "pattern": "healthy",
+    "action": "continue",
+    "history_length": 1
+  }
+}

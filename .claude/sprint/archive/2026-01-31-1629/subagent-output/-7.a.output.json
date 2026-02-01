@@ -1,0 +1,48 @@
+{
+  "story_id": "7",
+  "validation_id": "-7",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-01-31T17:45:00Z",
+  "structural_checks": {
+    "A": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "B": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "C": {
+      "passed": false,
+      "blocking": true,
+      "blocked": false,
+      "error": "P0 acceptance criteria without test coverage: AC-7.1, AC-7.2, AC-7.3"
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "test_output",
+      "error": "No test output available for this story. Tests must be run before validation."
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "coverage_report",
+      "error": "No coverage report found. Coverage must be generated before validation."
+    }
+  },
+  "blocked_checks": ["D", "J"],
+  "blocked_reason": "missing_test_output_and_coverage_report",
+  "error_signatures": [
+    "TestCoverageMissing:AC-7.1:P0_acceptance_criteria:no_test_traceability",
+    "TestCoverageMissing:AC-7.2:P0_acceptance_criteria:no_test_traceability",
+    "TestCoverageMissing:AC-7.3:P0_acceptance_criteria:no_test_traceability"
+  ],
+  "convergence": null,
+  "notes": "Phase A blocked due to missing test output and coverage report. Blocking checks D and J cannot execute. Check C also identified P0 acceptance criteria lacking test coverage. Story cannot proceed until tests are executed and coverage is generated."
+}

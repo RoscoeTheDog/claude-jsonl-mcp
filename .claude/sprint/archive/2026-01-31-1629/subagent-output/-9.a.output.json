@@ -1,0 +1,53 @@
+{
+  "story_id": "9",
+  "validation_id": "-9",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-01-31T17:44:50Z",
+  "structural_checks": {
+    "A": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "B": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "C": {
+      "passed": false,
+      "blocking": true,
+      "blocked": false,
+      "errors": [
+        "P0 acceptance criteria without test coverage: AC-9.1, AC-9.2, AC-9.3"
+      ]
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "test_output",
+      "errors": [
+        "No test output available for this story. Tests must be run before validation (Gate 2 Phase C or direct test execution)."
+      ]
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "coverage_report",
+      "errors": [
+        "No coverage report found. Coverage must be generated before validation. Run tests with coverage enabled (e.g., pytest --cov, nyc, go test -cover)."
+      ]
+    }
+  },
+  "blocked_checks": [
+    "C",
+    "D",
+    "J"
+  ],
+  "blocked_reason": "P0_acs_missing_tests_and_missing_test_output_and_coverage",
+  "error_signatures": [],
+  "convergence": null
+}

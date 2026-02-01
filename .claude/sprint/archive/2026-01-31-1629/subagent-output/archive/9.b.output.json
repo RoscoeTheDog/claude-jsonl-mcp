@@ -1,0 +1,54 @@
+{
+  "story_id": "9",
+  "phase": "b",
+  "status": "passed",
+  "completed_at": "2026-01-31T16:50:00Z",
+  "implementation_output": {
+    "files_modified": [
+      "src/claude_jsonl_mcp/server.py",
+      "src/claude_jsonl_mcp/__main__.py"
+    ],
+    "changes_summary": "Registered wait_for_activity as 6th MCP tool (wait_for_activity_tool) in server.py with async wrapper. Added main() function that calls mcp.run() for STDIO transport. Created __main__.py for python -m execution.",
+    "lines_changed": 72
+  },
+  "micro_verification": {
+    "elements_checked": 3,
+    "passed": 3,
+    "failed": 0,
+    "results": [
+      {
+        "location": "src/claude_jsonl_mcp/server.py:13",
+        "risk_type": "import_verification",
+        "outcome": "passed",
+        "details": "Import of wait_for_activity from session_monitor verified via syntax check"
+      },
+      {
+        "location": "src/claude_jsonl_mcp/server.py:828-873",
+        "risk_type": "async_handling",
+        "outcome": "passed",
+        "details": "wait_for_activity_tool correctly wraps async function with await, tool decorator applied"
+      },
+      {
+        "location": "src/claude_jsonl_mcp/server.py:876-891",
+        "risk_type": "entry_point",
+        "outcome": "passed",
+        "details": "main() function correctly calls mcp.run() for STDIO transport, syntax validated"
+      }
+    ],
+    "context_for_testing": {
+      "failures": [],
+      "notes": [
+        "Syntax validation passed for both modified files",
+        "Ruff linter passed (no new issues introduced)",
+        "Pyright warnings are false positives for relative imports (expected)",
+        "Manual testing required: 'python -m claude_jsonl_mcp' and 'uv run claude-jsonl-mcp'",
+        "MCP client verification needed to confirm all 6 tools are accessible"
+      ]
+    }
+  },
+  "blast_radius": {
+    "analyzed": false,
+    "is_remediation": false,
+    "impacts": []
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "story_id": "2",
+  "validation_id": "-2",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-01-31T17:44:05Z",
+  "structural_checks": {
+    "A": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "B": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "C": {
+      "passed": false,
+      "blocking": true,
+      "blocked": false,
+      "errors": [
+        "P0 acceptance criteria without test coverage: AC-2.1, AC-2.2, AC-2.3"
+      ]
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "test_output",
+      "errors": [
+        "No test output available for this story. Tests must be run before validation (Gate 2 Phase C or direct test execution)."
+      ]
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "coverage_report",
+      "errors": [
+        "No coverage report found. Coverage must be generated before validation. Run tests with coverage enabled (e.g., pytest --cov, nyc, go test -cover)."
+      ]
+    }
+  },
+  "blocked_checks": [
+    "D",
+    "J"
+  ],
+  "blocked_reason": "missing_test_output_and_coverage",
+  "error_signatures": [
+    "AssertionError:tests/test_session_reader.py:TestSessionReader:test_parse_jsonl:P0 acceptance criteria without test coverage"
+  ],
+  "convergence": null,
+  "notes": {
+    "check_c_failure": "P0 acceptance criteria (AC-2.1, AC-2.2, AC-2.3) lack test coverage. Tests must be created before validation can pass.",
+    "check_d_blocked": "Test output not available. Story implementation must include test execution (Gate 2 Phase C).",
+    "check_j_blocked": "Coverage report not generated. Tests must be run with coverage enabled.",
+    "recommendation": "Story blocked on missing test output and coverage data. Phase B cannot proceed until D and J are unblocked."
+  }
+}
