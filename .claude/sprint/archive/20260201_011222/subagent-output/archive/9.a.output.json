@@ -1,0 +1,27 @@
+{
+  "story_id": "9",
+  "phase": "a",
+  "status": "passed",
+  "completed_at": "2026-02-01T02:48:00Z",
+  "planning_output": {
+    "implementation_plan": "Story 9 creates CLI bootstrap commands that wrap platform-specific service installers. The commands delegate to daemon/installer.py (Story 13), but since Story 13 is not yet implemented, this story must either:\n\n1. Create a stub/placeholder for get_installer() that raises NotImplementedError with a helpful message\n2. OR implement the bootstrap commands with graceful error handling when installer is unavailable\n\nRecommended approach: Create cli/bootstrap.py with full typer commands that try to import the installer and provide clear feedback if unavailable. This allows the CLI structure to be verified now and fully functional once Story 13 completes.\n\nKey design decisions:\n- Use lazy import pattern for get_installer() to avoid import errors before Story 13\n- Each command (install, uninstall, start, stop, status, list) catches ImportError and provides actionable message\n- Follow existing cli/install.py patterns for typer command structure\n- Register bootstrap subcommand in cli/__init__.py (already has placeholder try/except block)\n\nThe file structure already supports this - cli/__init__.py has try/except for bootstrap_app import.",
+    "files_to_modify": [
+      "src/claude_jsonl_mcp/cli/bootstrap.py"
+    ],
+    "estimated_complexity": "low",
+    "ac_breakdown": {
+      "AC-9.1": "Create cli/bootstrap.py with typer.Typer(name='bootstrap', help='OS service management'). Define get_installer() helper that does lazy import from daemon.installer. File already has placeholder import in cli/__init__.py.",
+      "AC-9.2": "Implement install() command that calls get_installer().install() and displays success message. Catch exceptions and display error with exit code 1.",
+      "AC-9.3": "Implement uninstall() command that calls get_installer().uninstall() and displays success message. Follow same error handling pattern.",
+      "AC-9.4": "Implement start() command that calls get_installer().start() and displays 'Service started' message.",
+      "AC-9.5": "Implement stop() command that calls get_installer().stop() and displays 'Service stopped' message.",
+      "AC-9.6": "Implement status() command that calls get_installer().status() and displays the returned status string with 'Service: {status}' format.",
+      "AC-9.7": "The get_installer() helper function handles platform detection - it delegates to daemon/installer.get_installer() which is a factory that returns the platform-appropriate installer. All commands share this helper and will work on any platform once Story 13 is implemented."
+    },
+    "testing_strategy": "Verification commands from story definition:\n1. `uv run claude-jsonl-mcp bootstrap --help` - Should show all subcommands\n2. `uv run claude-jsonl-mcp bootstrap status` - May fail gracefully if installer not yet available\n\nManual verification that:\n- Bootstrap subcommand appears in main CLI help\n- All 6 commands are registered (install, uninstall, start, stop, status, list)\n- Commands provide clear error messages when installer unavailable\n- Help text is descriptive for each command",
+    "dependencies": [
+      "Story 6 (CLI framework) - PASSED - cli/__init__.py exists with bootstrap placeholder",
+      "Story 13 (platform installer factory) - NOT YET IMPLEMENTED - commands will fail gracefully until this is done"
+    ]
+  }
+}

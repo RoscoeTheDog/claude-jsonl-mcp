@@ -1,0 +1,42 @@
+{
+  "story_id": "7",
+  "phase": "b",
+  "status": "failed",
+  "completed_at": "2026-02-01T06:08:00Z",
+  "semantic_checks": {
+    "code_exists": false,
+    "alignment_score": 0.0,
+    "recency_ok": false,
+    "test_coverage_ok": false
+  },
+  "design_validation": {
+    "pattern_correctness": false,
+    "fix_quality": "poor",
+    "regression_risk": "unknown"
+  },
+  "diff_verification": {
+    "files_modified": [],
+    "expected_files_touched": false,
+    "change_magnitude": "none"
+  },
+  "ac_results": {},
+  "failed_acs": [
+    "AC-7.1",
+    "AC-7.2",
+    "AC-7.3",
+    "AC-7.4",
+    "AC-7.5",
+    "AC-7.6"
+  ],
+  "issues": [
+    {
+      "type": "prerequisite_failure",
+      "priority": "P0",
+      "description": "Phase B cannot proceed because Phase A validation was blocked",
+      "details": "Phase A status: blocked. Blocking checks failed: D (no test output), J (no coverage report). Tests must be run before semantic validation can proceed."
+    }
+  ],
+  "remediation_needed": true,
+  "blocked_reason": "phase_a_blocked",
+  "error": "Phase B semantic validation cannot be performed because Phase A structural validation was blocked. Missing test output and coverage reports. Story must complete Gate 2 (Test Execution) and Gate 3 (Test Validation) before proceeding to Gate 4 Phase B."
+}

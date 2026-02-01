@@ -1,0 +1,25 @@
+{
+  "story_id": "10",
+  "phase": "a",
+  "status": "passed",
+  "completed_at": "2026-01-31T18:05:00Z",
+  "planning_output": {
+    "implementation_plan": "Create a cross-platform session detector module within a new 'daemon' package. The module will provide functions to detect active user sessions on Windows (using 'query session'), macOS (using 'who'), and Linux (using 'loginctl' with fallback to 'who'). The implementation follows the pattern provided in the story's implementation notes, which is well-specified and ready for direct implementation.\n\n## Key Implementation Details:\n\n1. **Package Structure**: Create `src/claude_jsonl_mcp/daemon/` package with `__init__.py` and `session_detector.py`\n\n2. **Platform Detection**: Use `sys.platform` for OS detection (consistent with existing `paths.py` pattern using 'win32', 'darwin', and other for Linux)\n\n3. **Session Detection Methods**:\n   - Windows: Parse 'query session' output, looking for 'Active' state\n   - macOS: Parse 'who' command output, extracting unique usernames\n   - Linux: Use 'loginctl list-sessions --no-legend' with fallback to 'who'\n\n4. **Error Handling**: Graceful degradation using os.getlogin() fallback when session queries fail\n\n5. **Dependencies**: Uses only stdlib modules (subprocess, sys, os) - no new dependencies required",
+    "files_to_modify": [
+      "src/claude_jsonl_mcp/daemon/__init__.py",
+      "src/claude_jsonl_mcp/daemon/session_detector.py",
+      "tests/test_session_detector.py"
+    ],
+    "estimated_complexity": "low",
+    "ac_breakdown": {
+      "AC-10.1": "Create daemon package structure: Create `src/claude_jsonl_mcp/daemon/` directory with `__init__.py` (exporting public functions) and `session_detector.py` (main implementation file)",
+      "AC-10.2": "Implement get_active_sessions(): Main entry function that delegates to platform-specific helpers (_get_windows_sessions, _get_macos_sessions, _get_linux_sessions). Returns list[str] of active usernames. Uses sys.platform for detection.",
+      "AC-10.3": "Implement is_user_session_active(): Takes optional username parameter (defaults to os.getlogin()), returns bool indicating if user has active session. Simply checks if username is in get_active_sessions() result.",
+      "AC-10.4": "Windows implementation (_get_windows_sessions): Execute 'query session' command via subprocess.run with capture_output=True. Parse output lines, skip header, find entries with 'Active' state in second column. Return list of session names. Fallback to [os.getlogin()] on exception.",
+      "AC-10.5": "macOS implementation (_get_macos_sessions): Execute 'who' command via subprocess.run. Parse each line, extract first field (username), return deduplicated list using set().",
+      "AC-10.6": "Linux implementation (_get_linux_sessions): Try 'loginctl list-sessions --no-legend' first, parse third column for usernames. Catch FileNotFoundError and fall back to _get_macos_sessions() (which uses 'who', available on most Linux systems)."
+    },
+    "testing_strategy": "Create tests/test_session_detector.py with:\n1. Test get_active_sessions() returns non-empty list on all platforms\n2. Test is_user_session_active() returns True for current user (os.getlogin())\n3. Test is_user_session_active() returns False for non-existent user 'NONEXISTENT_USER_12345'\n4. Use platform detection to conditionally test platform-specific internals\n5. Mock subprocess.run for unit tests to test parsing logic independently of actual system state\n6. Integration test: Run the verification command from story spec",
+    "dependencies": []
+  }
+}

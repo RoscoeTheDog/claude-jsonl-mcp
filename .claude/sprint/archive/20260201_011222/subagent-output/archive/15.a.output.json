@@ -1,0 +1,28 @@
+{
+  "story_id": "15",
+  "phase": "a",
+  "status": "passed",
+  "completed_at": "2026-01-31T20:05:00Z",
+  "planning_output": {
+    "implementation_plan": "Create comprehensive test coverage for three new modules: config, paths, and CLI. Tests will follow existing patterns from test_get_last_tool_call.py using pytest fixtures and clear assertions.\n\n## test_config.py\nTest the configuration system (DaemonConfig, ServerConfig, Settings classes):\n1. Test default values for DaemonConfig (enabled=True, host='127.0.0.1', port=8450, log_level='INFO')\n2. Test default values for ServerConfig (default_timeout_seconds=30.0, poll_interval=0.5)\n3. Test Settings aggregates both config classes with correct defaults\n4. Test environment variable overrides using monkeypatch (CLAUDE_JSONL_DAEMON__PORT, etc.)\n5. Test JSON file loading via model_validator (create temp config file, verify values loaded)\n6. Test JSON file with invalid content falls back gracefully\n7. Test get_settings() factory function\n\n## test_paths.py\nTest platform-aware path helpers:\n1. Test get_config_dir() returns a Path object\n2. Test get_logs_dir() returns a Path object\n3. Test get_data_dir() returns a Path object\n4. Test get_install_dir() returns a Path object\n5. Test get_config_file_path() returns path ending with 'config.json'\n6. Test _get_platform() returns valid platform string\n7. Test environment variable fallbacks (mock LOCALAPPDATA on Windows)\n\n## test_cli.py\nTest CLI commands using typer.testing.CliRunner:\n1. Test 'version' command shows version string with exit code 0\n2. Test '--help' shows available subcommands (bootstrap, daemon, config)\n3. Test 'config show' displays JSON output\n4. Test 'config validate' with no config file returns error\n5. Test 'daemon status' command (may need to mock health check)\n\n## Verification\nRun pytest tests/ -v to ensure all tests pass and existing test_get_last_tool_call.py still works.",
+    "files_to_modify": [
+      "tests/test_config.py",
+      "tests/test_paths.py",
+      "tests/test_cli.py"
+    ],
+    "estimated_complexity": "medium",
+    "ac_breakdown": {
+      "AC-15.1": "Create tests/test_config.py with tests for DaemonConfig, ServerConfig, Settings classes. Test default values, environment variable overrides (using monkeypatch), JSON file loading, and invalid file handling. Import from claude_jsonl_mcp.config.",
+      "AC-15.2": "Create tests/test_paths.py with tests for get_config_dir, get_logs_dir, get_data_dir, get_install_dir, get_config_file_path functions. Verify Path objects are returned and have expected characteristics. Import from claude_jsonl_mcp.paths.",
+      "AC-15.3": "Create tests/test_cli.py with CLI tests using typer.testing.CliRunner. Test version command, help output, and subcommand availability. Import app from claude_jsonl_mcp.cli. May need mocks for daemon health check.",
+      "AC-15.4": "Run 'uv run pytest tests/ -v' to verify all new and existing tests pass. Fix any failures discovered during test runs.",
+      "AC-15.5": "Ensure test coverage includes: (1) default values for all config fields, (2) environment variable overrides via monkeypatch.setenv, (3) JSON file loading via temporary files with json.dump.",
+      "AC-15.6": "Verify tests/test_get_last_tool_call.py still passes after adding new tests. Run full test suite to confirm no regressions."
+    },
+    "testing_strategy": "Use pytest with CliRunner for CLI tests and monkeypatch for environment variable tests. Create temporary JSON files for config file loading tests. Follow existing patterns from test_get_last_tool_call.py (tempfile usage, try/finally cleanup). Run 'uv run pytest tests/ -v' for full test execution.",
+    "dependencies": [
+      "typer[all] - for CliRunner testing support",
+      "pydantic-settings - already installed, needed for Settings tests"
+    ]
+  }
+}
