@@ -1,0 +1,44 @@
+{
+  "story_id": "13",
+  "validation_id": "-13",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-02-01T06:03:30Z",
+  "structural_checks": {
+    "A": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "B": {
+      "passed": false,
+      "blocking": false,
+      "blocked": false
+    },
+    "C": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "test_output"
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "coverage_report"
+    }
+  },
+  "blocked_checks": [
+    "D",
+    "J"
+  ],
+  "blocked_reason": "missing_test_output_and_coverage_report",
+  "error_signatures": [],
+  "convergence": null,
+  "notes": "Story 13 (Create platform installer factory) has passed Gate 2 (implementation) but cannot proceed through Gate 4 (validation) until test output and coverage reports are generated. Blocking checks D and J require test results to validate acceptance criteria and code coverage metrics. Phase A is blocked, not failed - no phase B will be dispatched. Story status remains 'passed' but story cannot advance until missing test data is provided."
+}

@@ -1,0 +1,28 @@
+{
+  "story_id": "8",
+  "phase": "a",
+  "status": "passed",
+  "completed_at": "2026-02-01T02:45:00Z",
+  "planning_output": {
+    "implementation_plan": "Create cli/daemon.py module implementing MCP server control commands following the existing CLI patterns from cli/install.py. The daemon subcommand group will provide: start, stop, restart, status, and logs commands. Each command will interact with the configuration file via the existing config.py Settings class and paths.py helpers.\n\nKey implementation details:\n1. Create new cli/daemon.py with typer.Typer subcommand group\n2. Implement start/stop/restart commands that modify daemon.enabled in config.json\n3. Implement status command that checks daemon process and config state\n4. Implement logs command that tails the server.log file from get_logs_dir()\n5. Create daemon/health.py module with check_health() function for status command\n6. The CLI __init__.py already has conditional import for daemon_app - just needs the module created\n\nThe implementation follows existing patterns:\n- Uses typer for CLI framework (consistent with install.py)\n- Uses paths.py for cross-platform path resolution\n- Uses config.py Settings class for configuration management\n- Uses loguru for logging (consistent with logging_setup.py)",
+    "files_to_modify": [
+      "src/claude_jsonl_mcp/cli/daemon.py",
+      "src/claude_jsonl_mcp/daemon/health.py"
+    ],
+    "estimated_complexity": "medium",
+    "ac_breakdown": {
+      "AC-8.1": "Create cli/daemon.py with typer.Typer(name='daemon', help='MCP server control') and register all subcommands. The CLI __init__.py already imports this conditionally via try/except ImportError block at line 34-37.",
+      "AC-8.2": "Implement start() command that loads config.json via get_config_file_path(), sets daemon.enabled=True, writes back to file, and echoes success message. Must handle case where config file doesn't exist (create with defaults).",
+      "AC-8.3": "Implement stop() command that loads config.json via get_config_file_path(), sets daemon.enabled=False, writes back to file, and echoes success message. Must handle case where config file doesn't exist.",
+      "AC-8.4": "Implement restart() command that calls stop() internally, waits briefly (time.sleep(1)), then calls start(). Echoes 'Daemon restarted' on completion.",
+      "AC-8.5": "Implement status() command that imports and calls check_health() from daemon.health module. Create daemon/health.py with check_health() function that returns dict with 'status' key. Health check should verify: config file readable, daemon.enabled value, logs directory exists.",
+      "AC-8.6": "Implement logs() command with --lines (default 50) and --follow options. Uses get_logs_dir() / 'server.log' path. If file doesn't exist, echoes 'No logs found' and exits with code 1. For basic implementation, use file.readlines()[-lines:] for tail functionality."
+    },
+    "testing_strategy": "Manual verification via CLI commands as specified in story:\n1. uv run claude-jsonl-mcp daemon --help - should show all subcommands\n2. uv run claude-jsonl-mcp daemon status - should show health check result\n3. uv run claude-jsonl-mcp daemon start - should enable daemon in config\n4. uv run claude-jsonl-mcp daemon stop - should disable daemon in config\n5. uv run claude-jsonl-mcp daemon restart - should cycle enabled flag\n6. uv run claude-jsonl-mcp daemon logs - should tail server.log or show 'No logs found'",
+    "dependencies": [
+      "Story 6 (CLI framework) - provides cli/__init__.py with typer app structure",
+      "paths.py - provides get_config_file_path(), get_logs_dir()",
+      "config.py - provides Settings, DaemonConfig classes for config structure"
+    ]
+  }
+}

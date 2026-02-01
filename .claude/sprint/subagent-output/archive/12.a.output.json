@@ -1,0 +1,28 @@
+{
+  "story_id": "12",
+  "phase": "a",
+  "status": "passed",
+  "completed_at": "2026-02-01T02:45:00Z",
+  "planning_output": {
+    "implementation_plan": "Create Windows service infrastructure using pywin32 to wrap the BootstrapDaemon from story 11. The service will run at system startup and manage the bootstrap daemon lifecycle. Implementation follows win32serviceutil.ServiceFramework pattern with proper platform detection and graceful degradation.\n\nKey design decisions:\n1. Service name uses pattern 'claude-jsonl-mcp-daemon-{username}' for per-user isolation\n2. Service uses SERVICE_AUTO_START for boot-time startup\n3. Platform check at module import ensures clean failure on non-Windows\n4. pywin32 availability check allows graceful import error\n5. Service management functions (install/start/stop/uninstall) exposed for CLI integration\n6. AsyncIO integration handled via asyncio.run() in SvcDoRun\n7. Stop signal propagated via win32event and daemon.running flag\n\nThe implementation must handle:\n- Platform check (sys.platform == 'win32')\n- pywin32 import with clear error message\n- Service registration with Windows SCM\n- UAC elevation requirement for install/uninstall\n- Clean async event loop integration",
+    "files_to_modify": [
+      "src/claude_jsonl_mcp/daemon/windows_service.py",
+      "src/claude_jsonl_mcp/daemon/__init__.py"
+    ],
+    "estimated_complexity": "medium",
+    "ac_breakdown": {
+      "AC-12.1": "Create daemon/windows_service.py with ClaudeJsonlMcpService class extending win32serviceutil.ServiceFramework. Module begins with platform check (sys.platform == 'win32') that raises ImportError with descriptive message on non-Windows. Then imports pywin32 components (win32serviceutil, win32service, win32event, servicemanager) in a try/except block.",
+      "AC-12.2": "Define _svc_name_ class attribute using f-string pattern: f'claude-jsonl-mcp-daemon-{os.getlogin()}'. Also define _svc_display_name_ with human-readable format and _svc_description_ for Windows Services console.",
+      "AC-12.3": "In install_service() function, pass startType=win32service.SERVICE_AUTO_START parameter to win32serviceutil.InstallService() to ensure service starts at Windows boot.",
+      "AC-12.4": "Default win32serviceutil.InstallService() runs as LocalSystem. Add optional parameter to support running as current user account if specified. Document the security implications of each option.",
+      "AC-12.5": "Document that install_service(), uninstall_service(), start_service(), and stop_service() functions require admin elevation. The win32 API automatically triggers UAC prompt when needed. No code changes required beyond documentation and proper error handling for ACCESS_DENIED errors.",
+      "AC-12.6": "Implement four service management functions: install_service() using InstallService(), uninstall_service() using RemoveService(), start_service() using StartService(), and stop_service() using StopService(). Each function includes proper error handling and logging.",
+      "AC-12.7": "The pywin32 import is wrapped in try/except ImportError at module level. If pywin32 is unavailable, a descriptive ImportError is raised explaining the requirement (pip install pywin32). All public functions check for pywin32 availability before execution."
+    },
+    "testing_strategy": "Testing focuses on importability and mock-based unit tests:\n\n1. Test module import fails gracefully on non-Windows (mock sys.platform)\n2. Test module import fails gracefully when pywin32 unavailable (mock imports)\n3. Test service name generation produces expected pattern\n4. Test service class instantiation (mock win32 components)\n5. Test SvcStop sets running flag to False\n6. Test service management functions call correct win32 APIs (mock)\n\nManual verification on Windows:\n- Import test: python -c 'from claude_jsonl_mcp.daemon.windows_service import ClaudeJsonlMcpService; print(ClaudeJsonlMcpService._svc_name_)'\n- Admin test: Install/start/stop/uninstall from elevated prompt",
+    "dependencies": [
+      "pywin32>=306 (already in pyproject.toml as conditional dependency)",
+      "Story 11 BootstrapDaemon implementation (passed)"
+    ]
+  }
+}

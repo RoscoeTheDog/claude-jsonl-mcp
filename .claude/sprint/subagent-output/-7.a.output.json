@@ -1,0 +1,50 @@
+{
+  "story_id": "7",
+  "validation_id": "-7",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-02-01T06:06:00Z",
+  "structural_checks": {
+    "A": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false
+    },
+    "B": {
+      "passed": false,
+      "blocking": false,
+      "blocked": false,
+      "error": "No acceptance criteria found in story file"
+    },
+    "C": {
+      "passed": true,
+      "blocking": false,
+      "blocked": false,
+      "warning": "No acceptance criteria to trace"
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "test_output",
+      "error": "No test output available for this story. Tests must be run before validation (Gate 2 Phase C or direct test execution)."
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "coverage_report",
+      "error": "No coverage report found. Coverage must be generated before validation. Run tests with coverage enabled (e.g., pytest --cov, nyc, go test -cover)."
+    }
+  },
+  "blocked_checks": [
+    "D",
+    "J"
+  ],
+  "blocked_reason": "missing_test_output_and_coverage_report",
+  "error_signatures": [
+    "NoDataError:check_d:test_output:no_test_output_available",
+    "NoDataError:check_j:coverage:no_coverage_report_found"
+  ],
+  "convergence": null
+}

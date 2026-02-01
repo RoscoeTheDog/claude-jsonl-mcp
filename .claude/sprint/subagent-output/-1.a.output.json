@@ -1,0 +1,43 @@
+{
+  "story_id": "1",
+  "validation_id": "-1",
+  "phase": "a",
+  "status": "blocked",
+  "completed_at": "2026-02-01T05:41:31.847080+00:00",
+  "structural_checks": {
+    "A": {
+      "passed": false,
+      "blocking": false,
+      "blocked": true,
+      "missing_data": "story_file"
+    },
+    "B": {
+      "passed": false,
+      "blocking": false,
+      "blocked": true,
+      "missing_data": "story_file"
+    },
+    "C": {
+      "passed": false,
+      "blocking": false,
+      "blocked": true,
+      "missing_data": "story_file"
+    },
+    "D": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "story_file"
+    },
+    "J": {
+      "passed": false,
+      "blocking": true,
+      "blocked": true,
+      "missing_data": "story_file"
+    }
+  },
+  "blocked_checks": ["A", "B", "C", "D", "J"],
+  "blocked_reason": "story_file_not_found_in_queue",
+  "error_signatures": [],
+  "convergence": null
+}

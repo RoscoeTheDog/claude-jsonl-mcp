@@ -1,0 +1,25 @@
+{
+  "story_id": "1",
+  "phase": "a",
+  "status": "passed",
+  "completed_at": "2026-01-31T21:45:00Z",
+  "planning_output": {
+    "implementation_plan": "Update pyproject.toml to add daemon infrastructure dependencies following the daemon-service template pattern.\n\n## Step 1: Add core dependencies to [project.dependencies]\n\nAdd the following dependencies to the existing dependencies array:\n- pydantic>=2.0\n- pydantic-settings>=2.0\n- typer[all]>=0.9\n- loguru>=0.7\n- tenacity>=8.0\n- httpx>=0.24\n- python-dotenv>=1.0\n- rich>=13.0\n- pywin32>=306; sys_platform == 'win32'\n\n## Step 2: Add dev dependency to [project.optional-dependencies].dev\n\nAdd psutil>=5.9 to the existing dev dependencies.\n\n## Step 3: Update [project.scripts] entry point\n\nChange the entry point from:\n  claude-jsonl-mcp = \"claude_jsonl_mcp.server:main\"\nTo:\n  claude-jsonl-mcp = \"claude_jsonl_mcp.cli:app\"\n\nNOTE: This requires a cli.py module to exist with a typer app. If the CLI module doesn't exist yet, this story may need to create a minimal stub, or depend on a CLI story being completed first.\n\n## Step 4: Run uv sync to verify\n\nRun `uv sync` to ensure all dependencies install correctly.\n\n## Step 5: Verify imports\n\nRun Python verification command:\n```bash\nuv run python -c \"import pydantic, typer, loguru, tenacity, httpx, dotenv, rich; print('OK')\"\n```",
+    "files_to_modify": [
+      "pyproject.toml",
+      "src/claude_jsonl_mcp/cli.py"
+    ],
+    "estimated_complexity": "low",
+    "ac_breakdown": {
+      "AC-1.1": "Edit pyproject.toml to add all specified dependencies to [project.dependencies] section. The current dependencies list contains 'mcp>=1.0.0' and 'fastmcp>=0.1.0'. Append the new dependencies. For pywin32, use the platform marker syntax: 'pywin32>=306; sys_platform == \"win32\"'",
+      "AC-1.2": "After modifying pyproject.toml, run 'uv sync' command. This will update uv.lock and install all dependencies. Verify the command exits with code 0.",
+      "AC-1.3": "Run the verification command from the story: 'uv run python -c \"import pydantic, typer, loguru, tenacity, httpx, dotenv, rich; print('OK')\"'. Note: pydantic-settings is imported via 'from pydantic_settings import BaseSettings' - may need separate verification.",
+      "AC-1.4": "Update [project.scripts] section to change 'claude-jsonl-mcp = \"claude_jsonl_mcp.server:main\"' to 'claude-jsonl-mcp = \"claude_jsonl_mcp.cli:app\"'. This requires a cli.py file to exist with a typer app. Create a minimal stub if needed: cli.py with 'import typer; app = typer.Typer(); @app.command() def main(): pass'"
+    },
+    "testing_strategy": "1. Run 'uv sync' and verify exit code 0\n2. Run import verification: 'uv run python -c \"import pydantic, pydantic_settings, typer, loguru, tenacity, httpx, dotenv, rich; print('OK')\"'\n3. Verify CLI entry point works: 'uv run claude-jsonl-mcp --help' (if cli.py exists)\n4. On Windows, verify pywin32 import: 'uv run python -c \"import win32api; print('OK')\"'",
+    "dependencies": [
+      "uv package manager must be installed",
+      "CLI module (cli.py) may need to be created if it doesn't exist - this could be a blocking dependency"
+    ]
+  }
+}
