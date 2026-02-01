@@ -14,6 +14,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
+from loguru import logger
+
 
 class MessageType(Enum):
     """Enumeration of message types in Claude Code session files."""
@@ -193,7 +195,7 @@ def parse_jsonl_file(file_path: Path) -> list[ParsedMessage]:
             try:
                 data = json.loads(line)
             except json.JSONDecodeError as e:
-                print(f"Warning: Skipping malformed JSON at line {line_num}: {e}", file=__import__('sys').stderr)
+                logger.warning(f"Skipping malformed JSON at line {line_num}: {e}")
                 continue
 
             # Extract common fields

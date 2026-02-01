@@ -1,0 +1,47 @@
+"""Command-line interface for claude-jsonl-mcp."""
+
+import typer
+
+from .. import __version__
+
+app = typer.Typer(
+    name="claude-jsonl-mcp",
+    help="MCP server for Claude Code session files",
+)
+
+
+@app.command()
+def version():
+    """Show version information."""
+    typer.echo(f"claude-jsonl-mcp {__version__}")
+
+
+# Import and register subcommands from install.py
+from .install import quick_install, uninstall
+
+app.command(name="quick-install")(quick_install)
+app.command(name="uninstall")(uninstall)
+
+
+# Conditionally import future subcommands (stories 7-9)
+# These will be added as they are implemented
+try:
+    from .bootstrap import app as bootstrap_app
+    app.add_typer(bootstrap_app, name="bootstrap")
+except ImportError:
+    pass
+
+try:
+    from .daemon import app as daemon_app
+    app.add_typer(daemon_app, name="daemon")
+except ImportError:
+    pass
+
+try:
+    from .config import app as config_app
+    app.add_typer(config_app, name="config")
+except ImportError:
+    pass
+
+
+__all__ = ["app"]

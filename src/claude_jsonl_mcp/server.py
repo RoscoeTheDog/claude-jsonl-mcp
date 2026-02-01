@@ -8,9 +8,15 @@ from pathlib import Path
 from typing import Optional
 
 from fastmcp import FastMCP
+from loguru import logger
 
+from .config import Settings
 from .session_reader import MessageType, decode_project_path, parse_jsonl_file, encode_project_path
 from .session_monitor import wait_for_activity
+
+
+# Initialize settings singleton
+settings = Settings()
 
 
 mcp = FastMCP("claude-jsonl-mcp")
@@ -98,14 +104,19 @@ def get_session_status(session_id: str) -> dict:
         ValueError: If session_id not found or file cannot be parsed
     """
     # Locate session file
+    logger.debug(f"Looking up session file for session_id: {session_id}")
     file_path = find_session_file(session_id)
     if file_path is None:
+        logger.warning(f"Session file not found for session_id: {session_id}")
         raise ValueError(f"Session file not found for session_id: {session_id}")
 
     # Parse session file
     try:
+        logger.debug(f"Parsing session file: {file_path}")
         messages = parse_jsonl_file(file_path)
+        logger.debug(f"Parsed {len(messages)} messages from session")
     except Exception as e:
+        logger.error(f"Failed to parse session file {file_path}: {e}")
         raise ValueError(f"Failed to parse session file: {e}")
 
     # Handle empty session
@@ -692,8 +703,8 @@ def check_level_5(session_file: Path) -> bool:
 def validate_dispatch(
     session_id: str,
     level: int = 5,
-    timeout_seconds: float = 30.0,
-    poll_interval: float = 1.0,
+    timeout_seconds: Optional[float] = None,
+    poll_interval: Optional[float] = None,
     project_path: Optional[str] = None
 ) -> dict:
     """Validate subagent dispatch with configurable check levels.
@@ -712,8 +723,8 @@ def validate_dispatch(
     Args:
         session_id: Session UUID to validate
         level: Target validation level (1-5, default: 5)
-        timeout_seconds: Maximum wait time in seconds (default: 30.0)
-        poll_interval: Seconds between polls (default: 1.0)
+        timeout_seconds: Maximum wait time in seconds (default: from settings.server.default_timeout_seconds)
+        poll_interval: Seconds between polls (default: from settings.server.poll_interval)
         project_path: Optional project path to narrow search
 
     Returns:
@@ -739,6 +750,12 @@ def validate_dispatch(
     Raises:
         ValueError: If level is not in range 1-5
     """
+    # Use settings defaults if not provided
+    if timeout_seconds is None:
+        timeout_seconds = settings.server.default_timeout_seconds
+    if poll_interval is None:
+        poll_interval = settings.server.poll_interval
+
     # Validate level parameter
     if level < 1 or level > 5:
         raise ValueError(f"level must be between 1 and 5, got {level}")
@@ -828,9 +845,9 @@ def validate_dispatch(
 @mcp.tool()
 async def wait_for_activity_tool(
     session_path: str,
-    timeout_seconds: float = 30.0,
+    timeout_seconds: Optional[float] = None,
     min_messages: int = 1,
-    poll_interval: float = 0.5
+    poll_interval: Optional[float] = None
 ) -> dict:
     """Wait for activity in a Claude Code session file.
 
@@ -839,9 +856,9 @@ async def wait_for_activity_tool(
 
     Args:
         session_path: Path to the JSONL session file
-        timeout_seconds: Maximum time to wait in seconds (default: 30.0)
+        timeout_seconds: Maximum time to wait in seconds (default: from settings.server.default_timeout_seconds)
         min_messages: Minimum number of new messages to wait for (default: 1)
-        poll_interval: Seconds between polls (default: 0.5)
+        poll_interval: Seconds between polls (default: from settings.server.poll_interval)
 
     Returns:
         Dictionary with:
@@ -862,6 +879,12 @@ async def wait_for_activity_tool(
     Raises:
         FileNotFoundError: If session file doesn't exist
     """
+    # Use settings defaults if not provided
+    if timeout_seconds is None:
+        timeout_seconds = settings.server.default_timeout_seconds
+    if poll_interval is None:
+        poll_interval = settings.server.poll_interval
+
     return await wait_for_activity(
         session_path=session_path,
         timeout_seconds=timeout_seconds,
@@ -888,4 +911,5 @@ def main():
         $ claude-jsonl-mcp
         $ python -m claude_jsonl_mcp
     """
+    logger.info("Starting MCP server")
     mcp.run()

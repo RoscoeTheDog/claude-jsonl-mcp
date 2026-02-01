@@ -1,0 +1,105 @@
+"""Configuration management using pydantic-settings.
+
+This module provides configuration loading from JSON files with environment
+variable overrides for daemon and server settings.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .paths import get_config_file_path
+
+
+class DaemonConfig(BaseModel):
+    """Configuration for the daemon service.
+
+    Attributes:
+        enabled: Whether the daemon should run
+        host: Host to bind the daemon to
+        port: Port to bind the daemon to
+        log_level: Logging level (DEBUG, INFO, WARNING, ERROR)
+        config_poll_seconds: How often to check for config file changes
+        session_poll_seconds: How often to poll for session updates
+    """
+    enabled: bool = True
+    host: str = '127.0.0.1'
+    port: int = 8450
+    log_level: str = 'INFO'
+    config_poll_seconds: int = 3
+    session_poll_seconds: int = 3
+
+
+class ServerConfig(BaseModel):
+    """Configuration for MCP server operations.
+
+    Attributes:
+        default_timeout_seconds: Default timeout for server operations
+        poll_interval: How often to poll for updates in seconds
+    """
+    default_timeout_seconds: float = 30.0
+    poll_interval: float = 0.5
+
+
+class Settings(BaseSettings):
+    """Application settings with JSON file and environment variable support.
+
+    Configuration is loaded from the JSON file at get_config_file_path().
+    Environment variables can override settings using the CLAUDE_JSONL_ prefix
+    and __ delimiter for nested fields.
+
+    Examples:
+        CLAUDE_JSONL_DAEMON__PORT=9000  # Override daemon port
+        CLAUDE_JSONL_SERVER__POLL_INTERVAL=1.0  # Override server poll interval
+
+    Attributes:
+        daemon: Daemon-specific configuration
+        server: Server-specific configuration
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix='CLAUDE_JSONL_',
+        env_nested_delimiter='__'
+    )
+
+    daemon: DaemonConfig = Field(default_factory=DaemonConfig)
+    server: ServerConfig = Field(default_factory=ServerConfig)
+
+    @model_validator(mode='before')
+    @classmethod
+    def load_json_config(cls, values: dict[str, Any]) -> dict[str, Any]:
+        """Load configuration from JSON file if it exists.
+
+        Args:
+            values: Current configuration values
+
+        Returns:
+            Merged configuration with JSON file values as base
+        """
+        config_path = get_config_file_path()
+
+        if config_path.exists():
+            try:
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    file_config = json.load(f)
+
+                # Merge file config with provided values (values take precedence)
+                merged = {**file_config, **values}
+                return merged
+            except (json.JSONDecodeError, OSError):
+                # If file is invalid, just use provided values
+                pass
+
+        return values
+
+
+def get_settings() -> Settings:
+    """Get application settings singleton.
+
+    Returns:
+        Configured Settings instance with values from JSON file and env vars
+    """
+    return Settings()
