@@ -1,2 +1,10 @@
 .serena/
 .claude-context/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+*.egg-info/
