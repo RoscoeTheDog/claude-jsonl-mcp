@@ -3,87 +3,87 @@
   "version": "5.1.0",
   "sprint_id": "",
   "created_at": "2026-02-02T08:14:41.528208+00:00",
-  "updated_at": "2026-02-02T08:17:37.059802+00:00",
+  "updated_at": "2026-02-02T18:50:47.542383+00:00",
   "stories": {
     "1": {
       "id": "1",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/1-Add-bootstrap_uv.py-utility.md",
       "created_at": "2026-02-02T08:17:23.976635+00:00",
-      "updated_at": "2026-02-02T08:17:23.976635+00:00"
+      "updated_at": "2026-02-02T08:51:42.605300+00:00"
     },
     "2": {
       "id": "2",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "1"
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/2-Update-install.bat-with-uv-support.md",
       "created_at": "2026-02-02T08:17:25.542052+00:00",
-      "updated_at": "2026-02-02T08:17:25.542052+00:00"
+      "updated_at": "2026-02-02T09:16:07.508824+00:00"
     },
     "3": {
       "id": "3",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "1"
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/3-Update-install.sh-with-uv-support.md",
       "created_at": "2026-02-02T08:17:26.869098+00:00",
-      "updated_at": "2026-02-02T08:17:26.869098+00:00"
+      "updated_at": "2026-02-02T09:16:08.755364+00:00"
     },
     "4": {
       "id": "4",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "2"
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/4-Update-uninstall.bat-with-comprehensive-cleanup.md",
       "created_at": "2026-02-02T08:17:28.171383+00:00",
-      "updated_at": "2026-02-02T08:17:28.171383+00:00"
+      "updated_at": "2026-02-02T17:54:04.104566+00:00"
     },
     "5": {
       "id": "5",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "3"
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/5-Update-uninstall.md",
       "created_at": "2026-02-02T08:17:29.524664+00:00",
-      "updated_at": "2026-02-02T08:17:29.524664+00:00"
+      "updated_at": "2026-02-02T17:54:06.085272+00:00"
     },
     "6": {
       "id": "6",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "1"
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/6-Add-build_installer.py-for-bundle-creation.md",
       "created_at": "2026-02-02T08:17:30.867630+00:00",
-      "updated_at": "2026-02-02T08:17:30.867630+00:00"
+      "updated_at": "2026-02-02T09:16:10.076866+00:00"
     },
     "7": {
       "id": "7",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "2",
@@ -91,37 +91,37 @@
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/7-Add-quick-install-CLI-command.md",
       "created_at": "2026-02-02T08:17:32.075143+00:00",
-      "updated_at": "2026-02-02T08:17:32.075143+00:00"
+      "updated_at": "2026-02-02T17:54:07.947684+00:00"
     },
     "8": {
       "id": "8",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/8-Update-paths.py-for-new-directory-architecture.md",
       "created_at": "2026-02-02T08:17:33.834686+00:00",
-      "updated_at": "2026-02-02T08:17:33.834686+00:00"
+      "updated_at": "2026-02-02T08:51:43.818723+00:00"
     },
     "9": {
       "id": "9",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "8"
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/9-Update-config.py-for-template-alignment.md",
       "created_at": "2026-02-02T08:17:35.572537+00:00",
-      "updated_at": "2026-02-02T08:17:35.572537+00:00"
+      "updated_at": "2026-02-02T09:16:11.392109+00:00"
     },
     "10": {
       "id": "10",
-      "status": "queued",
+      "status": "passed",
       "story_type": "feature",
       "depends_on": [
         "4",
@@ -131,9 +131,9 @@
       ],
       "blocks": [],
       "deferred_reason": null,
-      "file_path": null,
+      "file_path": ".claude/sprint/stories/10-Integration-testing-for-install-scripts.md",
       "created_at": "2026-02-02T08:17:37.059701+00:00",
-      "updated_at": "2026-02-02T08:17:37.059701+00:00"
+      "updated_at": "2026-02-02T18:50:47.542358+00:00"
     }
   },
   "execution_order": [
