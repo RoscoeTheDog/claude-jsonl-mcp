@@ -1,0 +1,113 @@
+{
+  "story_id": "9",
+  "phase": "b",
+  "status": "failed",
+  "completed_at": "2026-02-01T08:43:42Z",
+  "semantic_checks": {
+    "code_exists": true,
+    "alignment_score": 0.97,
+    "recency_ok": true,
+    "test_coverage_ok": false
+  },
+  "design_validation": {
+    "pattern_correctness": true,
+    "fix_quality": "good",
+    "regression_risk": "low",
+    "notes": "Implementation follows established CLI command pattern with proper error handling and graceful degradation when installer module is not yet available. All commands delegate to platform-specific installer as specified."
+  },
+  "diff_verification": {
+    "files_modified": [],
+    "expected_files_touched": false,
+    "change_magnitude": "none",
+    "notes": "CRITICAL: bootstrap.py exists but is untracked (git status: ??). File was created but never committed. This indicates implementation subagent completed work but failed to commit changes."
+  },
+  "ac_results": {
+    "AC-9.1": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 1.0,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:1",
+      "notes": "cli/bootstrap.py created with typer.Typer(name='bootstrap', help='OS service management for claude-jsonl-mcp daemon'). All 6 commands registered (install, uninstall, start, stop, status, list). Verified functional via 'uv run claude-jsonl-mcp bootstrap --help'."
+    },
+    "AC-9.2": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:40-56",
+      "notes": "install() command correctly delegates to installer.install() with proper error handling"
+    },
+    "AC-9.3": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:59-74",
+      "notes": "uninstall() command correctly delegates to installer.uninstall() with proper error handling"
+    },
+    "AC-9.4": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:77-91",
+      "notes": "start() command correctly delegates to installer.start() with proper error handling"
+    },
+    "AC-9.5": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:94-108",
+      "notes": "stop() command correctly delegates to installer.stop() with proper error handling"
+    },
+    "AC-9.6": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:111-125",
+      "notes": "status() command correctly delegates to installer.status() and displays result"
+    },
+    "AC-9.7": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 1.0,
+      "recent": true,
+      "has_tests": false,
+      "location": "src/claude_jsonl_mcp/cli/bootstrap.py:18-37",
+      "notes": "_get_installer() correctly imports from daemon.installer module with graceful ImportError handling"
+    }
+  },
+  "failed_acs": [],
+  "issues": [
+    {
+      "type": "implementation_missing",
+      "priority": "P0",
+      "description": "Implementation file bootstrap.py was created but never committed to git",
+      "details": "File exists at src/claude_jsonl_mcp/cli/bootstrap.py and passes all semantic checks, but git status shows it as untracked (??). This indicates the implementation subagent created the file but failed to commit it, likely due to timeout, error, or incomplete workflow.",
+      "affected_acs": ["AC-9.1", "AC-9.2", "AC-9.3", "AC-9.4", "AC-9.5", "AC-9.6", "AC-9.7"],
+      "recommendation": "Commit the existing bootstrap.py file. The implementation itself is correct and complete.",
+      "category": "git_workflow"
+    },
+    {
+      "type": "test_coverage_gap",
+      "priority": "P1",
+      "description": "Minimal test coverage for bootstrap commands",
+      "details": "tests/test_cli.py includes test_bootstrap_subcommand_available() which only verifies 'bootstrap --help' works. No tests exist for individual command behavior (install, uninstall, start, stop, status, list) or error handling paths. Commands should be tested with mocked installer to verify proper delegation and error handling.",
+      "affected_acs": ["AC-9.2", "AC-9.3", "AC-9.4", "AC-9.5", "AC-9.6", "AC-9.7"],
+      "recommendation": "Add unit tests with mocked daemon.installer to test each command's behavior, error handling, and output formatting. Follow pattern from existing config command tests.",
+      "category": "testing"
+    }
+  ],
+  "remediation_needed": true,
+  "remediation_type": "git_commit_missing",
+  "summary": "Implementation is semantically correct with 97% alignment across all ACs. All 7 acceptance criteria met: cli/bootstrap.py exists with all required commands (install, uninstall, start, stop, status, list), properly delegates to platform-specific installer via _get_installer() helper, follows established CLI patterns from daemon.py and config.py, includes comprehensive error handling and user feedback. File is recent (<1 day old) and functionally verified. Two issues identified: (P0) File created but never committed to git - exists as untracked file, likely due to implementation subagent timeout/error; (P1) Minimal test coverage - only availability test exists, no tests for command behavior or error handling. The implementation itself is production-ready and correct, but requires git commit to pass validation."
+}

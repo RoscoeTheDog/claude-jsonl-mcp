@@ -1,84 +1,91 @@
 ---
 id: "8"
-title: "Create CLI daemon commands"
+title: "Update paths.py for new directory architecture"
 type: feature
 status: queued
-depends_on: ["6"]
-acceptance_criteria:
-  - "AC-8.1: cli/daemon.py created with daemon subcommands"
-  - "AC-8.2: daemon start sets daemon.enabled=true in config"
-  - "AC-8.3: daemon stop sets daemon.enabled=false in config"
-  - "AC-8.4: daemon restart cycles enabled flag"
-  - "AC-8.5: daemon status shows health check result"
-  - "AC-8.6: daemon logs tails server.log"
+depends_on: []
+created_at: "2026-02-02"
 ---
+
+# Story 8: Update paths.py for new directory architecture
 
 ## Description
 
-Implement MCP server control CLI commands following CLI_COMMANDS.template.md pattern.
+Update the `src/claude_jsonl_mcp/paths.py` module to support the template v1.9.0 directory architecture:
+- System-wide shared directories (Python, uv)
+- Per-user virtual environment
+- Per-user config, logs, data directories
+- Multi-user isolation support
+
+## Current State
+
+Need to examine current `paths.py` implementation and align with template architecture.
+
+## Target Architecture
+
+**Windows:**
+```
+System-Wide (shared):
+  C:\ProgramData\Claude JSONL MCP\python\
+  C:\ProgramData\Claude JSONL MCP\uv\
+  C:\ProgramData\Claude JSONL MCP\VERSION
+
+Per-User:
+  %LOCALAPPDATA%\Claude JSONL MCP\venv\
+  %LOCALAPPDATA%\Claude JSONL MCP\config\
+  %LOCALAPPDATA%\Claude JSONL MCP\logs\
+  %LOCALAPPDATA%\Claude JSONL MCP\data\
+```
+
+**macOS:**
+```
+System-Wide (if --system):
+  /Library/Application Support/Claude JSONL MCP/
+
+Per-User:
+  ~/Library/Application Support/Claude JSONL MCP/  (config)
+  ~/Library/Logs/Claude JSONL MCP/                 (logs)
+  ~/.local/share/claude-jsonl-mcp/venv/            (venv)
+  ~/.local/share/claude-jsonl-mcp/uv/              (uv)
+```
+
+**Linux:**
+```
+System-Wide (if --system):
+  /opt/claude-jsonl-mcp/
+
+Per-User:
+  ~/.config/claude-jsonl-mcp/                      (config)
+  ~/.local/state/claude-jsonl-mcp/logs/            (logs)
+  ~/.local/share/claude-jsonl-mcp/                 (data)
+  ~/.local/share/claude-jsonl-mcp/venv/            (venv)
+  ~/.local/share/claude-jsonl-mcp/uv/              (uv)
+```
+
+## Acceptance Criteria
+
+- [ ] AC-8.1: `paths.py` exports functions for all directory types
+- [ ] AC-8.2: `get_shared_dir()` - system-wide directory
+- [ ] AC-8.3: `get_shared_python_dir()` - embedded Python location
+- [ ] AC-8.4: `get_shared_uv_dir()` - uv binary location
+- [ ] AC-8.5: `get_user_dir()` - per-user base directory
+- [ ] AC-8.6: `get_venv_dir()` - per-user virtual environment
+- [ ] AC-8.7: `get_config_dir()` - per-user config
+- [ ] AC-8.8: `get_logs_dir()` - per-user logs
+- [ ] AC-8.9: `get_data_dir()` - per-user data
+- [ ] AC-8.10: All functions are platform-aware (Windows/macOS/Linux)
+- [ ] AC-8.11: XDG compliance on Linux
 
 ## Implementation Notes
 
-**cli/daemon.py:**
-```python
-import typer
+- Use `os.environ` for environment variables
+- Use `pathlib.Path` for path construction
+- Follow XDG Base Directory Specification on Linux
+- Support `LOCALAPPDATA`, `PROGRAMDATA` on Windows
+- Support `~/Library/...` paths on macOS
 
-app = typer.Typer(name="daemon", help="MCP server control")
+## Test Plan
 
-@app.command()
-def start():
-    """Enable MCP server (daemon will start it)."""
-    from ..paths import get_config_file_path
-    import json
-
-    config_path = get_config_file_path()
-    config = json.loads(config_path.read_text())
-    config["daemon"]["enabled"] = True
-    config_path.write_text(json.dumps(config, indent=2))
-    typer.echo("Daemon enabled")
-
-@app.command()
-def stop():
-    """Disable MCP server."""
-    from ..paths import get_config_file_path
-    import json
-
-    config_path = get_config_file_path()
-    config = json.loads(config_path.read_text())
-    config["daemon"]["enabled"] = False
-    config_path.write_text(json.dumps(config, indent=2))
-    typer.echo("Daemon disabled")
-
-@app.command()
-def restart():
-    """Restart MCP server."""
-    stop()
-    import time
-    time.sleep(1)
-    start()
-    typer.echo("Daemon restarted")
-
-@app.command()
-def status():
-    """Show MCP server status."""
-    from ..daemon.health import check_health
-    result = check_health()
-    typer.echo(f"Status: {result['status']}")
-
-@app.command()
-def logs(lines: int = 50, follow: bool = False):
-    """Show server logs."""
-    from ..paths import get_logs_dir
-    log_file = get_logs_dir() / "server.log"
-    if not log_file.exists():
-        typer.echo("No logs found")
-        raise typer.Exit(1)
-    # Tail implementation
-```
-
-## Verification
-
-```bash
-uv run claude-jsonl-mcp daemon --help
-uv run claude-jsonl-mcp daemon status
-```
+1. Unit tests for each path function on all platforms
+2. Verify XDG compliance on Linux
+3. Verify Windows paths use correct environment variables

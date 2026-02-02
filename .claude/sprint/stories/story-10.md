@@ -1,83 +1,80 @@
 ---
 id: "10"
-title: "Create session detector"
+title: "Integration testing for install scripts"
 type: feature
 status: queued
-depends_on: ["2"]
-acceptance_criteria:
-  - "AC-10.1: daemon/session_detector.py created"
-  - "AC-10.2: get_active_sessions() returns list of active user sessions"
-  - "AC-10.3: is_user_session_active() checks specific user"
-  - "AC-10.4: Works on Windows (query session)"
-  - "AC-10.5: Works on macOS (who command)"
-  - "AC-10.6: Works on Linux (loginctl/who)"
+depends_on: ["4", "5", "6", "7"]
+created_at: "2026-02-02"
 ---
+
+# Story 10: Integration testing for install scripts
 
 ## Description
 
-Implement cross-platform user session detection following snippets/common/session_detector.py pattern. This allows the bootstrap daemon to start/stop the MCP server based on user login state.
+Create comprehensive integration tests to verify all install/uninstall scripts work correctly across platforms. This is the final validation story to ensure template v1.9.0 integration is complete.
 
-## Implementation Notes
+## Acceptance Criteria
 
-**daemon/session_detector.py:**
-```python
-import subprocess
-import sys
-import os
+- [ ] AC-10.1: Test suite for `scripts/bootstrap_uv.py`
+- [ ] AC-10.2: Test suite for `scripts/install.bat` (Windows)
+- [ ] AC-10.3: Test suite for `scripts/install.sh` (macOS/Linux)
+- [ ] AC-10.4: Test suite for `scripts/uninstall.bat` (Windows)
+- [ ] AC-10.5: Test suite for `scripts/uninstall.sh` (macOS/Linux)
+- [ ] AC-10.6: Test suite for `scripts/build_installer.py`
+- [ ] AC-10.7: Test suite for `quick-install` CLI command
+- [ ] AC-10.8: All tests pass on CI
+- [ ] AC-10.9: Documentation updated with new installation methods
 
-def get_active_sessions() -> list[str]:
-    """Get list of active user sessions."""
-    if sys.platform == "win32":
-        return _get_windows_sessions()
-    elif sys.platform == "darwin":
-        return _get_macos_sessions()
-    else:
-        return _get_linux_sessions()
+## Test Categories
 
-def _get_windows_sessions() -> list[str]:
-    """Query Windows sessions using 'query session'."""
-    try:
-        result = subprocess.run(
-            ["query", "session"],
-            capture_output=True,
-            text=True,
-        )
-        sessions = []
-        for line in result.stdout.splitlines()[1:]:
-            parts = line.split()
-            if len(parts) >= 2 and parts[1] == "Active":
-                sessions.append(parts[0])
-        return sessions
-    except Exception:
-        return [os.getlogin()]
+### 1. Unit Tests (`tests/test_install_scripts.py`)
 
-def _get_macos_sessions() -> list[str]:
-    """Query macOS sessions using 'who'."""
-    result = subprocess.run(["who"], capture_output=True, text=True)
-    return list(set(line.split()[0] for line in result.stdout.splitlines()))
+- Path function tests for all platforms
+- Config generation tests
+- Placeholder substitution verification
 
-def _get_linux_sessions() -> list[str]:
-    """Query Linux sessions using loginctl or who."""
-    try:
-        result = subprocess.run(
-            ["loginctl", "list-sessions", "--no-legend"],
-            capture_output=True,
-            text=True,
-        )
-        return list(set(line.split()[2] for line in result.stdout.splitlines()))
-    except FileNotFoundError:
-        return _get_macos_sessions()  # Fallback to who
+### 2. Integration Tests (Manual/CI)
 
-def is_user_session_active(username: str | None = None) -> bool:
-    """Check if specific user has active session."""
-    if username is None:
-        username = os.getlogin()
-    return username in get_active_sessions()
-```
+**bootstrap_uv.py:**
+- `--check` returns correct status
+- Download and install succeeds
+- Verification passes
 
-## Verification
+**install.bat (Windows):**
+- Admin elevation works
+- Bundle mode detection
+- uv installation
+- venv creation
+- Service installation
 
-```bash
-uv run python -c "from claude_jsonl_mcp.daemon.session_detector import is_user_session_active; print(is_user_session_active())"
-# Should print: True
-```
+**install.sh (macOS/Linux):**
+- Flag parsing
+- Platform detection
+- uv installation
+- Service creation
+
+**build_installer.py:**
+- Bundle creation
+- All components present
+- Launcher scripts work
+
+### 3. End-to-End Tests
+
+- Fresh install from scratch
+- Upgrade from previous version
+- Uninstall and reinstall
+- Multi-user scenario (Windows)
+
+## Documentation Updates
+
+- [ ] README.md - Installation section
+- [ ] INSTALLATION.md - Detailed install guide
+- [ ] Update CLI help text
+
+## Test Plan
+
+1. Run unit tests: `pytest tests/test_install_scripts.py`
+2. Manual testing on Windows VM
+3. Manual testing on macOS (if available)
+4. Manual testing on Linux VM
+5. Document any platform-specific issues

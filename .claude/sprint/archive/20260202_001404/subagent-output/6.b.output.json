@@ -1,0 +1,112 @@
+{
+  "story_id": "6",
+  "phase": "b",
+  "status": "failed",
+  "completed_at": "2026-02-01T07:03:30Z",
+  "semantic_checks": {
+    "code_exists": true,
+    "alignment_score": 0.95,
+    "recency_ok": true,
+    "test_coverage_ok": true
+  },
+  "design_validation": {
+    "pattern_correctness": true,
+    "fix_quality": "good",
+    "regression_risk": "low"
+  },
+  "diff_verification": {
+    "files_modified": [],
+    "expected_files_touched": false,
+    "change_magnitude": "none"
+  },
+  "ac_results": {
+    "AC-6.1": {
+      "passed": false,
+      "code_exists": true,
+      "alignment": 0.97,
+      "recent": true,
+      "has_tests": true,
+      "issue": "File exists but not committed to git (untracked)"
+    },
+    "AC-6.2": {
+      "passed": false,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": true,
+      "issue": "File exists but not committed to git (untracked)"
+    },
+    "AC-6.3": {
+      "passed": false,
+      "code_exists": true,
+      "alignment": 0.98,
+      "recent": true,
+      "has_tests": true,
+      "issue": "Implementation in untracked file"
+    },
+    "AC-6.4": {
+      "passed": true,
+      "code_exists": true,
+      "alignment": 1.0,
+      "recent": true,
+      "has_tests": true
+    },
+    "AC-6.5": {
+      "passed": false,
+      "code_exists": true,
+      "alignment": 0.92,
+      "recent": true,
+      "has_tests": true,
+      "issue": "CLI framework not committed"
+    },
+    "AC-6.6": {
+      "passed": false,
+      "code_exists": true,
+      "alignment": 0.95,
+      "recent": true,
+      "has_tests": true,
+      "issue": "Entry point updated but CLI implementation not committed"
+    }
+  },
+  "failed_acs": [
+    "AC-6.1",
+    "AC-6.2",
+    "AC-6.3",
+    "AC-6.5",
+    "AC-6.6"
+  ],
+  "issues": [
+    {
+      "type": "implementation_missing",
+      "priority": "P0",
+      "description": "CLI implementation directory (src/claude_jsonl_mcp/cli/) exists in working tree but is untracked by git - implementation was never committed",
+      "affected_acs": [
+        "AC-6.1",
+        "AC-6.2",
+        "AC-6.3",
+        "AC-6.5",
+        "AC-6.6"
+      ],
+      "details": {
+        "untracked_directory": "src/claude_jsonl_mcp/cli/",
+        "existing_files": [
+          "__init__.py",
+          "install.py",
+          "bootstrap.py",
+          "config.py",
+          "daemon.py"
+        ],
+        "git_status": "untracked",
+        "remediation": "Add and commit src/claude_jsonl_mcp/cli/ directory to git"
+      }
+    }
+  ],
+  "remediation_needed": true,
+  "notes": [
+    "Implementation quality is good - code exists and follows correct patterns",
+    "Test coverage is comprehensive (tests/test_cli.py committed)",
+    "Semantic alignment is high (95%)",
+    "CRITICAL: Implementation files never committed to git repository",
+    "Only __main__.py was modified and committed, but the CLI framework it imports is untracked"
+  ]
+}

@@ -1,56 +1,82 @@
 ---
 id: "6"
-title: "Create CLI framework with typer"
+title: "Add build_installer.py for bundle creation"
 type: feature
 status: queued
-depends_on: ["3"]
-acceptance_criteria:
-  - "AC-6.1: cli/__init__.py created with main typer app"
-  - "AC-6.2: cli/install.py created with quick-install and uninstall commands"
-  - "AC-6.3: version command shows package version"
-  - "AC-6.4: __main__.py updated to use typer CLI"
-  - "AC-6.5: claude-jsonl-mcp --help shows all commands"
-  - "AC-6.6: CLI entry point works via uv run claude-jsonl-mcp"
+depends_on: ["1"]
+created_at: "2026-02-02"
 ---
+
+# Story 6: Add build_installer.py for bundle creation
 
 ## Description
 
-Create the typer-based CLI framework following CLI_COMMANDS.template.md pattern. This provides the main app with version, quick-install, and uninstall commands.
+Add the Python Embedded Bundle builder script from the template v1.9.0. This enables creation of standalone installers for offline/enterprise deployment that include:
+- Embedded Python 3.12
+- Bundled uv package manager
+- All dependencies pre-installed
+- One-click installer for end users
 
-## Implementation Notes
+## Source Template
 
-**cli/__init__.py:**
-```python
-import typer
-from . import bootstrap, daemon, config, install
+Copy from: `C:\Users\Admin\Documents\GitHub\claude-code-tooling\claude-mcp\daemon-service\resources\snippets\scripts\build_installer.py`
 
-app = typer.Typer(name="claude-jsonl-mcp", help="MCP server for Claude Code session files")
+## Placeholder Substitutions
 
-app.add_typer(bootstrap.app, name="bootstrap")
-app.add_typer(daemon.app, name="daemon")
-app.add_typer(config.app, name="config")
+| Placeholder | Value |
+|-------------|-------|
+| `[APP_NAME]` | `Claude JSONL MCP` |
+| `[APPNAME]` | `CLAUDE_JSONL_MCP` |
+| `[appname]` | `claude-jsonl-mcp` |
+| `[PACKAGE_NAME]` | `claude_jsonl_mcp` |
+| `[PORT]` | `8422` |
 
-@app.command()
-def version():
-    """Show version."""
-    from .. import __version__
-    typer.echo(f"claude-jsonl-mcp {__version__}")
+## Acceptance Criteria
 
-app.command("quick-install")(install.quick_install)
-app.command()(install.uninstall)
+- [ ] AC-6.1: `scripts/build_installer.py` exists
+- [ ] AC-6.2: Downloads Python 3.12 embeddable package
+- [ ] AC-6.3: Downloads and bundles uv binary
+- [ ] AC-6.4: Installs package and dependencies into bundle
+- [ ] AC-6.5: Creates launcher scripts in `bin/`
+- [ ] AC-6.6: Generates `._pth` isolation config
+- [ ] AC-6.7: `--no-uv` flag for pip-only bundles
+- [ ] AC-6.8: Creates zip archive in `dist/`
+- [ ] AC-6.9: All placeholders replaced correctly
+
+## Bundle Structure
+
+```
+claude-jsonl-mcp-v{version}-win64/
+|-- install.bat                  # One-click installer
+|-- uninstall.bat                # Clean uninstaller
+|-- python/                      # Embedded Python 3.12
+|   |-- python.exe
+|   |-- pythonw.exe
+|   |-- python312.dll
+|   |-- python312.zip            # Stdlib (compressed)
+|   |-- python312._pth           # Isolation config
+|   |-- Lib/
+|       |-- site-packages/       # Vendored dependencies
+|-- uv/                          # uv package manager
+|   |-- uv.exe
+|-- bin/
+|   |-- claude-jsonl-mcp.bat     # Launcher script
+|-- VERSION
 ```
 
-**__main__.py:**
-```python
-from .cli import app
+## Size Estimates
 
-if __name__ == "__main__":
-    app()
-```
+| Component | Size |
+|-----------|------|
+| Python 3.12 embeddable | ~15 MB |
+| uv package manager | ~10 MB |
+| Core dependencies | ~30-40 MB |
+| Application | ~1-5 MB |
+| **Total (compressed)** | **~50-65 MB** |
 
-## Verification
+## Test Plan
 
-```bash
-uv run claude-jsonl-mcp --help
-uv run claude-jsonl-mcp version
-```
+1. Run `python scripts/build_installer.py` - should create bundle
+2. Verify `dist/claude-jsonl-mcp-v*-win64.zip` exists
+3. Extract and verify all components present
+4. Test `install.bat` from extracted bundle

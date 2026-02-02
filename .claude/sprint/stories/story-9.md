@@ -1,84 +1,78 @@
 ---
 id: "9"
-title: "Create CLI bootstrap commands"
+title: "Update config.py for template alignment"
 type: feature
 status: queued
-depends_on: ["6"]
-acceptance_criteria:
-  - "AC-9.1: cli/bootstrap.py created with bootstrap subcommands"
-  - "AC-9.2: bootstrap install registers OS service"
-  - "AC-9.3: bootstrap uninstall removes OS service"
-  - "AC-9.4: bootstrap start starts the service"
-  - "AC-9.5: bootstrap stop stops the service"
-  - "AC-9.6: bootstrap status shows service state"
-  - "AC-9.7: Commands detect and use platform-appropriate installer"
+depends_on: ["8"]
+created_at: "2026-02-02"
 ---
+
+# Story 9: Update config.py for template alignment
 
 ## Description
 
-Implement OS service management CLI commands following CLI_COMMANDS.template.md pattern. Commands delegate to platform-specific installers.
+Update the `src/claude_jsonl_mcp/config.py` module to align with template v1.9.0 configuration patterns:
+- Use paths from updated `paths.py`
+- Support config file generation with defaults
+- Interactive prompts for config init
+- Config schema aligned with template
+
+## Template Config Schema
+
+```json
+{
+  "daemon": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 8422,
+    "log_level": "DEBUG",
+    "config_poll_seconds": 3,
+    "wait_for_session": true
+  },
+  "server": {
+    // Server-specific configuration
+  }
+}
+```
+
+## Acceptance Criteria
+
+- [ ] AC-9.1: Config uses `get_config_dir()` from paths module
+- [ ] AC-9.2: Default config schema matches template
+- [ ] AC-9.3: `config init` command supports `--port` flag
+- [ ] AC-9.4: `config init` command supports `--no-interactive` flag
+- [ ] AC-9.5: `config init` command supports `--force` flag
+- [ ] AC-9.6: Interactive mode prompts for port and log level
+- [ ] AC-9.7: Config file created at platform-specific location
+- [ ] AC-9.8: Existing config preserved unless `--force` used
+
+## CLI Interface
+
+```bash
+# Interactive config generation
+claude-jsonl-mcp config init
+
+# Non-interactive with defaults
+claude-jsonl-mcp config init --no-interactive
+
+# Custom port
+claude-jsonl-mcp config init --port 8500
+
+# Force overwrite
+claude-jsonl-mcp config init --force
+```
 
 ## Implementation Notes
 
-**cli/bootstrap.py:**
-```python
-import typer
-import sys
+- Reference: `daemon-service/resources/snippets/common/config_init.py`
+- Use typer for interactive prompts (with input() fallback)
+- Default port: 8422
+- Default log level: DEBUG
 
-app = typer.Typer(name="bootstrap", help="OS service management")
+## Test Plan
 
-def get_installer():
-    """Get platform-appropriate installer."""
-    from ..daemon.installer import get_installer as _get_installer
-    return _get_installer()
-
-@app.command()
-def install():
-    """Register as OS service."""
-    installer = get_installer()
-    installer.install()
-    typer.echo("Service installed")
-
-@app.command()
-def uninstall():
-    """Remove OS service."""
-    installer = get_installer()
-    installer.uninstall()
-    typer.echo("Service uninstalled")
-
-@app.command()
-def start():
-    """Start the service."""
-    installer = get_installer()
-    installer.start()
-    typer.echo("Service started")
-
-@app.command()
-def stop():
-    """Stop the service."""
-    installer = get_installer()
-    installer.stop()
-    typer.echo("Service stopped")
-
-@app.command()
-def status():
-    """Show service status."""
-    installer = get_installer()
-    status = installer.status()
-    typer.echo(f"Service: {status}")
-
-@app.command("list")
-def list_services():
-    """List installed services."""
-    installer = get_installer()
-    services = installer.list()
-    for svc in services:
-        typer.echo(f"  {svc}")
-```
-
-## Verification
-
-```bash
-uv run claude-jsonl-mcp bootstrap --help
-uv run claude-jsonl-mcp bootstrap status
-```
+1. Run `config init` fresh - should create config
+2. Run `config init` again - should error (exists)
+3. Run `config init --force` - should overwrite
+4. Run `config init --port 9000` - should use custom port
+5. Verify config file location matches platform

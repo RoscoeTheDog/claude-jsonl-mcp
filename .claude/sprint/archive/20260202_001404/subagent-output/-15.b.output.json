@@ -1,0 +1,21 @@
+{
+  "story_id": "15",
+  "phase": "b",
+  "status": "skipped",
+  "completed_at": "2026-01-31T06:30:00Z",
+  "semantic_checks": {
+    "code_exists": null,
+    "alignment_score": null,
+    "recency_ok": null,
+    "test_coverage_ok": null
+  },
+  "design_validation": {
+    "pattern_correctness": null,
+    "fix_quality": null,
+    "regression_risk": null
+  },
+  "failed_acs": [],
+  "remediation_needed": false,
+  "skipped_reason": "phase_a_blocked",
+  "notes": "Phase A validation is blocked due to missing test output and coverage reports. Phase B semantic validation cannot proceed until Phase A passes. Blocking checks: C (P0 ACs without test coverage), D (missing test output), J (missing coverage report)."
+}

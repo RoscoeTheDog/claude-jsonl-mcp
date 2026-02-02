@@ -1,78 +1,88 @@
 ---
 id: "7"
-title: "Create CLI config commands"
+title: "Add quick-install CLI command"
 type: feature
 status: queued
-depends_on: ["6"]
-acceptance_criteria:
-  - "AC-7.1: cli/config.py created with config subcommands"
-  - "AC-7.2: config init generates default config.json"
-  - "AC-7.3: config show displays current configuration"
-  - "AC-7.4: config edit opens config in system editor"
-  - "AC-7.5: config validate checks config validity"
-  - "AC-7.6: Config file created at platform-appropriate location"
+depends_on: ["2", "3"]
+created_at: "2026-02-02"
 ---
+
+# Story 7: Add quick-install CLI command
 
 ## Description
 
-Implement config management CLI commands following CLI_COMMANDS.template.md pattern.
+Add a `quick-install` CLI command that provides all-in-one installation functionality:
+1. Check/request admin privileges (Windows)
+2. Install the bootstrap service
+3. Generate default configuration
+4. Start the service
+5. Enable the MCP daemon
+
+This allows users to set up the entire application with a single command:
+`claude-jsonl-mcp quick-install`
+
+## Source Template
+
+Reference: `C:\Users\Admin\Documents\GitHub\claude-code-tooling\claude-mcp\daemon-service\resources\snippets\common\quick_install.py`
+
+## Acceptance Criteria
+
+- [ ] AC-7.1: `claude-jsonl-mcp quick-install` command works
+- [ ] AC-7.2: `--force` flag for reinstallation
+- [ ] AC-7.3: `--port` flag to specify custom port
+- [ ] AC-7.4: `--no-start` flag to skip service start
+- [ ] AC-7.5: `--use-task-scheduler` flag for Windows Task Scheduler instead of Windows Service
+- [ ] AC-7.6: Admin privilege check on Windows with elevation prompt
+- [ ] AC-7.7: Service installation via existing bootstrap commands
+- [ ] AC-7.8: Config generation if not exists
+- [ ] AC-7.9: Service start and daemon enable
+- [ ] AC-7.10: Summary output with paths and next steps
+
+## CLI Interface
+
+```bash
+# Basic installation
+claude-jsonl-mcp quick-install
+
+# Custom port
+claude-jsonl-mcp quick-install --port 8500
+
+# Force reinstall
+claude-jsonl-mcp quick-install --force
+
+# Install without starting
+claude-jsonl-mcp quick-install --no-start
+
+# Use Task Scheduler on Windows
+claude-jsonl-mcp quick-install --use-task-scheduler
+```
+
+## Also Add: Uninstall Command
+
+```bash
+# Basic uninstall (keeps config and logs)
+claude-jsonl-mcp uninstall
+
+# Remove config
+claude-jsonl-mcp uninstall --remove-config
+
+# Remove logs
+claude-jsonl-mcp uninstall --remove-logs
+
+# Skip confirmation
+claude-jsonl-mcp uninstall --force
+```
 
 ## Implementation Notes
 
-**cli/config.py:**
-```python
-import typer
-from pathlib import Path
+- Add to `src/claude_jsonl_mcp/cli/install.py` or create new file
+- Use existing bootstrap commands for service operations
+- Use existing config commands for configuration
+- Handle admin elevation on Windows using ctypes
+- Use rich console for pretty output (with fallback)
 
-app = typer.Typer(name="config", help="Configuration management")
+## Test Plan
 
-@app.command()
-def init(force: bool = False):
-    """Generate default configuration file."""
-    from ..config import Settings
-    from ..paths import get_config_file_path
-
-    config_path = get_config_file_path()
-    if config_path.exists() and not force:
-        typer.echo(f"Config exists: {config_path}")
-        raise typer.Exit(1)
-
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    settings = Settings()
-    config_path.write_text(settings.model_dump_json(indent=2))
-    typer.echo(f"Created: {config_path}")
-
-@app.command()
-def show():
-    """Display current configuration."""
-    from ..config import Settings
-    settings = Settings()
-    typer.echo(settings.model_dump_json(indent=2))
-
-@app.command()
-def edit():
-    """Open configuration in editor."""
-    from ..paths import get_config_file_path
-    import subprocess
-    config_path = get_config_file_path()
-    typer.launch(str(config_path))
-
-@app.command()
-def validate():
-    """Validate configuration file."""
-    from ..config import Settings
-    try:
-        Settings()
-        typer.echo("Configuration valid")
-    except Exception as e:
-        typer.echo(f"Invalid: {e}", err=True)
-        raise typer.Exit(1)
-```
-
-## Verification
-
-```bash
-uv run claude-jsonl-mcp config init
-uv run claude-jsonl-mcp config show
-uv run claude-jsonl-mcp config validate
-```
+1. Run `claude-jsonl-mcp quick-install --help` - should show options
+2. Run `claude-jsonl-mcp quick-install` - should complete full installation
+3. Run `claude-jsonl-mcp uninstall` - should remove service
