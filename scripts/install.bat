@@ -362,7 +362,7 @@ if not exist "!CONFIG_FILE!" (
         echo [OK] Configuration created
     )
 ) else (
-    echo [OK] Configuration already exists
+    echo [OK] Configuration already exists: !CONFIG_FILE!
 )
 echo.
 
@@ -371,7 +371,16 @@ echo.
 :: ============================================
 echo Installing Windows Service...
 
-"!USER_PYTHON!" -m claude_jsonl_mcp bootstrap install --force
+:: Check if service already exists, uninstall first if so
+"!USER_PYTHON!" -m claude_jsonl_mcp bootstrap status >nul 2>&1
+if %errorlevel% equ 0 (
+    echo [OK] Service already installed, updating...
+    "!USER_PYTHON!" -m claude_jsonl_mcp bootstrap stop >nul 2>&1
+    "!USER_PYTHON!" -m claude_jsonl_mcp bootstrap uninstall >nul 2>&1
+    timeout /t 2 /nobreak >nul
+)
+
+"!USER_PYTHON!" -m claude_jsonl_mcp bootstrap install
 if %errorlevel% neq 0 (
     echo [ERROR] Service installation failed
     echo.
