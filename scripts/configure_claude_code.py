@@ -22,6 +22,7 @@ from pathlib import Path
 APPNAME = "claude-jsonl-mcp"
 PACKAGE_NAME = "claude_jsonl_mcp"
 APP_NAME = "Claude JSONL MCP"
+DEFAULT_PORT = 8422
 
 
 def get_claude_config_path() -> Path:
@@ -133,36 +134,33 @@ def save_claude_config(config: dict) -> None:
     print(f"[OK] Config saved: {config_path}")
 
 
-def create_mcp_server_config(venv_path: Path) -> dict:
+def create_mcp_server_config(port: int = DEFAULT_PORT) -> dict:
     """Create the MCP server configuration entry.
 
+    The daemon service uses SSE (Server-Sent Events) transport over HTTP.
+    The daemon manages the server lifecycle automatically.
+
     Args:
-        venv_path: Path to the virtual environment
+        port: Port number for the SSE endpoint (default: 8422)
 
     Returns:
         MCP server configuration dictionary
     """
-    python_exe = get_venv_python(venv_path)
-
-    # Use forward slashes for paths (cross-platform compatibility)
-    python_path = str(python_exe).replace("\\", "/")
-
     return {
-        "type": "stdio",
-        "command": python_path,
-        "args": ["-m", PACKAGE_NAME],
-        "env": {}
+        "type": "sse",
+        "url": f"http://127.0.0.1:{port}/sse"
     }
 
 
-def add_mcp_server(venv_path: Path) -> None:
+def add_mcp_server(port: int = DEFAULT_PORT, venv_path: Path | None = None) -> None:
     """Add the MCP server to Claude Code CLI config.
 
     Args:
-        venv_path: Path to the virtual environment
+        port: Port number for the SSE endpoint
+        venv_path: Optional path to virtual environment (for validation only)
     """
-    # Validate venv first
-    if not validate_venv(venv_path):
+    # Validate venv if provided
+    if venv_path is not None and not validate_venv(venv_path):
         print("\n[!] Please run the installer first to set up the virtual environment.")
         sys.exit(1)
 
@@ -180,8 +178,8 @@ def add_mcp_server(venv_path: Path) -> None:
         show_current_config()
         return
 
-    # Add the MCP server config
-    config["mcpServers"][APPNAME] = create_mcp_server_config(venv_path)
+    # Add the MCP server config (SSE transport)
+    config["mcpServers"][APPNAME] = create_mcp_server_config(port)
 
     # Save config
     save_claude_config(config)
@@ -189,6 +187,8 @@ def add_mcp_server(venv_path: Path) -> None:
     print(f"\n[OK] {APP_NAME} configured successfully!")
     print("\nConfiguration added:")
     print(json.dumps(config["mcpServers"][APPNAME], indent=2))
+    print("\nNote: The daemon service must be running for the MCP server to be available.")
+    print("Start the daemon with: claude-jsonl-mcp daemon start")
     print("\nRestart Claude Code CLI to activate the MCP server.")
 
 
@@ -239,7 +239,13 @@ Examples:
     parser.add_argument(
         "--venv",
         type=Path,
-        help="Path to virtual environment (default: platform-specific location)"
+        help="Path to virtual environment (for validation only)"
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"Port for SSE endpoint (default: {DEFAULT_PORT})"
     )
     parser.add_argument(
         "--remove",
@@ -264,11 +270,13 @@ Examples:
     elif args.remove:
         remove_mcp_server()
     else:
-        # Determine venv path
+        # Determine venv path for validation (optional)
         venv_path = args.venv if args.venv else get_default_venv_path()
-        print(f"Using venv: {venv_path}")
+        print(f"SSE endpoint: http://127.0.0.1:{args.port}/sse")
+        if venv_path.exists():
+            print(f"Venv found: {venv_path}")
         print()
-        add_mcp_server(venv_path)
+        add_mcp_server(port=args.port, venv_path=venv_path if venv_path.exists() else None)
 
 
 if __name__ == "__main__":

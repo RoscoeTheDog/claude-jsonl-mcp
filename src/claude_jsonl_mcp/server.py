@@ -894,10 +894,11 @@ async def wait_for_activity_tool(
 
 
 def main():
-    """Run the MCP server using STDIO transport.
+    """Run the MCP server using SSE transport.
 
     This function is the entry point for the claude-jsonl-mcp server.
-    It starts the FastMCP server and runs it until interrupted.
+    It starts the FastMCP server with SSE (Server-Sent Events) transport,
+    which allows the daemon to manage the server lifecycle.
 
     The server exposes 6 MCP tools:
     - query_session: Query messages from session files
@@ -907,9 +908,29 @@ def main():
     - validate_dispatch: Validate subagent dispatch
     - list_sessions: List recent sessions
 
+    Configuration:
+        Host and port are loaded from config.json:
+        - daemon.host: Host to bind to (default: 127.0.0.1)
+        - daemon.port: Port to bind to (default: 8422)
+
     Usage:
         $ claude-jsonl-mcp
         $ python -m claude_jsonl_mcp
     """
-    logger.info("Starting MCP server")
-    mcp.run()
+    from .config import Settings
+
+    # Load settings
+    settings = Settings()
+    host = settings.daemon.host
+    port = settings.daemon.port
+
+    logger.info(f"Starting MCP server on {host}:{port} (SSE transport)")
+    mcp.run(
+        transport="sse",
+        host=host,
+        port=port
+    )
+
+
+if __name__ == "__main__":
+    main()
