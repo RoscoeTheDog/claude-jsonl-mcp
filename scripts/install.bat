@@ -428,6 +428,20 @@ if "!BUNDLE_MODE!"=="1" (
 )
 
 :: ============================================
+:: Configure Claude Code CLI
+:: ============================================
+echo Configuring Claude Code CLI...
+
+"!USER_PYTHON!" "!SOURCE_PATH!\scripts\configure_claude_code.py" --venv "!USER_VENV!"
+if %errorlevel% neq 0 (
+    echo [WARN] Claude Code CLI configuration failed
+    echo        Run manually: python scripts\configure_claude_code.py --venv "!USER_VENV!"
+) else (
+    echo [OK] Claude Code CLI configured
+)
+echo.
+
+:: ============================================
 :: Installation Complete
 :: ============================================
 echo ============================================
@@ -448,14 +462,12 @@ echo   claude-jsonl-mcp daemon logs -f   - View logs
 echo   claude-jsonl-mcp daemon stop      - Stop daemon
 echo   claude-jsonl-mcp daemon start     - Start daemon
 echo.
-echo Claude Desktop Integration:
-echo   Add to claude_desktop_config.json:
-echo   {
-echo     "mcpServers": {
-echo       "claude-jsonl-mcp": {
-echo         "command": "http://127.0.0.1:8422"
-echo       }
-echo     }
-echo   }
+echo Claude Code CLI:
+echo   MCP server has been configured in ~/.claude.json
+echo   Restart Claude Code to activate.
+echo.
+echo Manual configuration (if needed):
+echo   python scripts\configure_claude_code.py --show    - Show config
+echo   python scripts\configure_claude_code.py --remove  - Remove config
 echo.
 pause

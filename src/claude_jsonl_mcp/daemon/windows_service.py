@@ -144,21 +144,20 @@ def install_service(account: str | None = None) -> None:
           storing credentials or using group managed service account
     """
     try:
-        # Build service install parameters
-        install_params = [
-            ClaudeJsonlMcpService._svc_name_,
-            ClaudeJsonlMcpService._svc_display_name_,
-            ClaudeJsonlMcpService._svc_description_,
-        ]
+        # Use HandleCommandLine with 'install' argument for proper service registration
+        # This correctly sets up the PythonClass registry key that pythonservice.exe needs
+        import sys
 
-        # Install with auto-start and optional account
-        win32serviceutil.InstallService(
-            None,  # Python class path (auto-detected)
-            ClaudeJsonlMcpService._svc_name_,
-            ClaudeJsonlMcpService._svc_display_name_,
-            startType=win32service.SERVICE_AUTO_START,
-            description=ClaudeJsonlMcpService._svc_description_,
-            userName=account  # None = LocalSystem, or specify user account
+        # Build command line arguments for install
+        argv = [sys.argv[0], 'install']
+        if account:
+            argv.extend(['--username', account])
+
+        # HandleCommandLine will install the service with correct Python class path
+        win32serviceutil.HandleCommandLine(
+            ClaudeJsonlMcpService,
+            argv=argv,
+            customInstallOptions='startup=auto'
         )
 
         logger.info(f"Service {ClaudeJsonlMcpService._svc_name_} installed successfully")
@@ -185,7 +184,13 @@ def uninstall_service() -> None:
         Requires administrator elevation (UAC prompt)
     """
     try:
-        win32serviceutil.RemoveService(ClaudeJsonlMcpService._svc_name_)
+        import sys
+
+        # Use HandleCommandLine with 'remove' argument for proper cleanup
+        win32serviceutil.HandleCommandLine(
+            ClaudeJsonlMcpService,
+            argv=[sys.argv[0], 'remove']
+        )
         logger.info(f"Service {ClaudeJsonlMcpService._svc_name_} uninstalled successfully")
     except Exception as e:
         logger.error(f"Failed to uninstall service: {e}")

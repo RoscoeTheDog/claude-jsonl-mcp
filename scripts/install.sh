@@ -474,6 +474,20 @@ echo -e "${GREEN}[OK]${NC} Daemon enabled"
 echo ""
 
 # ============================================
+# Configure Claude Code CLI
+# ============================================
+echo "Configuring Claude Code CLI..."
+
+"${VENV_PYTHON}" "${SOURCE_PATH}/scripts/configure_claude_code.py" --venv "${VENV_DIR}"
+if [[ $? -eq 0 ]]; then
+    echo -e "${GREEN}[OK]${NC} Claude Code CLI configured"
+else
+    echo -e "${YELLOW}[!]${NC} Claude Code CLI configuration failed"
+    echo "    Run manually: python scripts/configure_claude_code.py --venv ${VENV_DIR}"
+fi
+echo ""
+
+# ============================================
 # Installation Complete
 # ============================================
 echo "============================================"
@@ -495,13 +509,11 @@ echo "  ${APPNAME} daemon logs -f   - View logs"
 echo "  ${APPNAME} daemon stop      - Stop daemon"
 echo "  ${APPNAME} daemon start     - Start daemon"
 echo ""
-echo "Claude Desktop Integration:"
-echo "  Add to claude_desktop_config.json:"
-echo "  {"
-echo "    \"mcpServers\": {"
-echo "      \"${APPNAME}\": {"
-echo "        \"command\": \"http://127.0.0.1:${DEFAULT_PORT}\""
-echo "      }"
-echo "    }"
-echo "  }"
+echo "Claude Code CLI:"
+echo "  MCP server has been configured in ~/.claude.json"
+echo "  Restart Claude Code to activate."
+echo ""
+echo "Manual configuration (if needed):"
+echo "  python scripts/configure_claude_code.py --show    - Show config"
+echo "  python scripts/configure_claude_code.py --remove  - Remove config"
 echo ""
