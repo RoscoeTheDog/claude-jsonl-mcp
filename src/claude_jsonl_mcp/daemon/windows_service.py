@@ -90,11 +90,16 @@ class ClaudeJsonlMcpService(win32serviceutil.ServiceFramework):
         """Main service entry point - runs the bootstrap daemon.
 
         This method:
-        1. Logs service start to Windows event log
-        2. Creates BootstrapDaemon instance
-        3. Runs daemon async loop until stop signal received
-        4. Logs service stop to Windows event log
+        1. Reports SERVICE_RUNNING to SCM (critical - must happen quickly)
+        2. Logs service start to Windows event log
+        3. Creates BootstrapDaemon instance
+        4. Runs daemon async loop until stop signal received
+        5. Logs service stop to Windows event log
         """
+        # CRITICAL: Report running status to SCM immediately
+        # The SCM expects this within ~30 seconds or it will timeout (error 1053)
+        self.ReportServiceStatus(win32service.SERVICE_RUNNING)
+
         # Log start to Windows event log
         servicemanager.LogMsg(
             servicemanager.EVENTLOG_INFORMATION_TYPE,
@@ -104,7 +109,12 @@ class ClaudeJsonlMcpService(win32serviceutil.ServiceFramework):
         logger.info(f"Service {self._svc_name_} starting")
 
         # Create and run daemon
-        self.daemon = BootstrapDaemon()
+        try:
+            self.daemon = BootstrapDaemon()
+        except Exception as e:
+            logger.error(f"Failed to create daemon: {e}")
+            servicemanager.LogErrorMsg(f"Failed to create daemon: {e}")
+            return
 
         # Run async daemon loop
         try:
