@@ -1,7 +1,8 @@
 # Session 006: Fix Installer to Use Global Python for Bootstrapping
 
-**Status**: ACTIVE
+**Status**: RESOLVED
 **Created**: 2026-02-05 23:28
+**Resolved**: 2026-02-06
 **Objective**: Fix installer to use global Python for bootstrapping isolated venv
 
 ---
@@ -18,95 +19,91 @@
 - Deleted redundant scripts: `setup-user.bat`, `setup-user.sh`
 - Updated `tests/test_install_scripts.py` to test new architecture (35 tests pass)
 - Added venv validation logic to detect corrupted venvs (missing base Python)
+- **FIXED**: Updated `step_create_venv()` to use `uv venv --python 3.12 --managed-python` instead of `sys.executable`
 
 ---
 
-## Blocked
+## Resolution
 
-- **Venv creation still failing**: The installer creates a venv that references the wrong Python path
-- **Root cause**: The installer uses `sys.executable` (the global Python) when creating the venv, but the venv's `pyvenv.cfg` ends up pointing to `C:\Users\Admin\bin` instead of the actual Python location
-- **User clarification needed**: The installer should bootstrap an **isolated Python installation** (not just a venv of the global Python). The current design uses the global Python to create a venv, but the user wants a completely independent Python + venv installed to system locations.
+**Root Cause**: The installer was using `sys.executable` (the global Python running the installer) when creating the venv. This caused the venv's `pyvenv.cfg` to point to the wrong Python path.
 
----
+**Solution**: Use uv's built-in Python version management with `--managed-python` flag:
 
-## Next Steps
+```python
+# Before (broken):
+cmd = [str(ctx.uv_exe), "venv", str(venv_path), "--python", sys.executable]
 
-1. **Clarify architecture**: The installer should:
-   - Use global Python (any 3.10+) ONLY for running `installer.py` itself
-   - Download and install an **isolated/embedded Python** to `C:\ProgramData\Claude JSONL MCP\python\`
-   - Download and install **uv** to `C:\ProgramData\Claude JSONL MCP\uv\`
-   - Use the installed embedded Python + uv to create a venv at `%LOCALAPPDATA%\Claude JSONL MCP\venv\`
-   - Install package dependencies into that venv
+# After (fixed):
+cmd = [
+    str(ctx.uv_exe),
+    "venv",
+    str(venv_path),
+    "--python", "3.12",
+    "--managed-python",
+]
+```
 
-2. **Fix `step_create_venv`**:
-   - Should NOT use `sys.executable` (the global Python running the installer)
-   - Should use the embedded Python that was installed in `step_install_python` (new step needed)
+**How it works**:
+1. Global Python (any 3.10+) runs `installer.py`
+2. Installer downloads `uv` to `C:\ProgramData\Claude JSONL MCP\uv\`
+3. `uv venv --python 3.12 --managed-python` creates venv:
+   - Downloads Python 3.12 to uv's cache (`%APPDATA%\uv\python\`)
+   - Creates venv at `%LOCALAPPDATA%\Claude JSONL MCP\venv\`
+   - Venv's `pyvenv.cfg` points to uv's cached Python (not global)
+4. Package installed into isolated venv
 
-3. **Add `step_install_python`**: New step to download embedded Python (similar to how uv is downloaded)
-   - Windows: Download python-embed zip from python.org
-   - macOS/Linux: Use standalone Python builds or pyenv
-
-4. **Update paths**: Ensure venv references the embedded Python, not global
+**Result**:
+```
+# pyvenv.cfg now correctly points to uv-managed Python:
+home = C:\Users\Admin\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none
+implementation = CPython
+uv = 0.10.0
+version_info = 3.12.12
+```
 
 ---
 
 ## Decisions Made
 
-- **Vanilla stdlib only for installer.py**: Installer must work on any system with Python 3.10+ before packages are installed. Uses only: argparse, ctypes, json, os, platform, shutil, socket, subprocess, sys, tarfile, tempfile, textwrap, time, traceback, urllib.request, zipfile, pathlib, typing, venv
+- **Use uv's shared Python cache**: Each MCP server venv references Python in uv's cache (`%APPDATA%\uv\python\`). This saves ~70MB per project while maintaining venv isolation for packages. If cache is corrupted, `uv python install 3.12` repairs it.
+
+- **Vanilla stdlib only for installer.py**: Installer must work on any system with Python 3.10+ before packages are installed.
 
 - **Three-stage architecture**:
   ```
   Stage 1 (Shell):              Stage 2 (Vanilla Python):        Stage 3 (Rich CLI):
   install.bat/.sh               scripts/installer.py             claude-jsonl-mcp setup
   (~40 lines)                   (stdlib only, ~750 lines)        (typer/rich, existing)
-  1. Find any Python   --->     1. Download embedded Python  --> 1. Generate config
-  2. Call installer.py          2. Download uv                   2. Configure CLI
-  3. Pause at end               3. Create venv (with embedded)   3. Verify connectivity
-                                4. Install package
-                                5. Install service
+  1. Find any Python   --->     1. Download uv               --> 1. Generate config
+  2. Call installer.py          2. Create venv (uv-managed)      2. Configure CLI
+  3. Pause at end               3. Install package               3. Verify connectivity
+                                4. Install service
   ```
 
-- **All wrappers pause at end**: Users always see results before window closes
+---
+
+## Files Modified
+
+- `scripts/installer.py` - Fixed `step_create_venv()` to use `--managed-python`
 
 ---
 
-## Errors Resolved
+## Verification
 
-- **Initial refactor complete but venv corrupted**: Detected venv pointing to non-existent `C:\Users\Admin\bin\python.exe`. Added `_validate_venv()` function that parses `pyvenv.cfg` and validates the base Python directory exists.
+```bash
+# Test venv creation
+uv venv "$VENV_PATH" --python 3.12 --managed-python
 
-- **Test failures after refactor**: Tests expected old 600-line batch script patterns. Rewrote test file to test new architecture (thin wrappers + Python core).
+# Verify pyvenv.cfg points to uv cache (not system Python)
+cat "$VENV_PATH/pyvenv.cfg"
+# home = C:\Users\Admin\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none
 
----
+# Verify Python works
+"$VENV_PATH/Scripts/python.exe" --version
+# Python 3.12.12
 
-## Context
-
-**Files Modified/Created**:
-- `scripts/installer.py` (NEW) - Core installer logic
-- `scripts/uninstaller.py` (NEW) - Core uninstaller logic
-- `scripts/install.bat` (REWRITTEN) - Thin wrapper
-- `scripts/install.sh` (REWRITTEN) - Thin wrapper
-- `scripts/uninstall.bat` (REWRITTEN) - Thin wrapper
-- `scripts/uninstall.sh` (REWRITTEN) - Thin wrapper
-- `scripts/setup-user.bat` (DELETED)
-- `scripts/setup-user.sh` (DELETED)
-- `tests/test_install_scripts.py` (REWRITTEN) - Tests for new architecture
-
-**Documentation Referenced**:
-- Plan in conversation: "Refactor Installer to Standalone Python (Vanilla Stdlib Only)"
-- Existing `src/claude_jsonl_mcp/paths.py` for platform-specific paths
-
-**Key Code Locations**:
-- `scripts/installer.py:370-423` - `_validate_venv()` function
-- `scripts/installer.py:426-490` - `step_create_venv()` - **NEEDS FIX**: should use embedded Python not sys.executable
-- `scripts/installer.py:289-367` - `step_install_uv()` - Pattern to follow for `step_install_python()`
-
-**Current Error**:
+# Verify package installs
+uv pip install -e "$PROJECT_ROOT" --python "$VENV_PYTHON"
+python -c "import claude_jsonl_mcp; print('OK')"
+# OK
 ```
-[6/9] Installing package...
-    Installing from C:\Users\Admin\Documents\GitHub\claude-jsonl-mcp...
-    [WARN] uv pip failed (error: Failed to inspect Python interpreter from provided path at `C:\Users\Admin\AppData\Local\Clau), using standard pip...
-    [ERROR] Package installation failed
-    Hint: did not find executable at 'C:\Users\Admin\bin\python.exe'
-```
-
-The venv's Python points to a non-existent path because `sys.executable` was used during venv creation but something went wrong with path resolution.
