@@ -2,7 +2,9 @@
 
 import json
 import os
+import re
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -11,7 +13,7 @@ from fastmcp import FastMCP
 from loguru import logger
 
 from .config import Settings
-from .session_reader import MessageType, decode_project_path, parse_jsonl_file, encode_project_path
+from .session_reader import MessageType, decode_project_path, get_message_content, parse_jsonl_file, encode_project_path
 from .session_monitor import wait_for_activity
 
 
@@ -280,7 +282,7 @@ def get_last_tool_call(session_file: str) -> dict:
 
     # Extract input from the content
     input_dict = {}
-    content = last_tool_use.content.get('content', [])
+    content = get_message_content(last_tool_use.content)
     if isinstance(content, list):
         for item in content:
             if isinstance(item, dict) and item.get('type') == 'tool_use':
@@ -311,7 +313,7 @@ def get_last_tool_call(session_file: str) -> dict:
     is_error = False
     result_content = None
 
-    content = matching_result.content.get('content', [])
+    content = get_message_content(matching_result.content)
     if isinstance(content, list):
         for item in content:
             if isinstance(item, dict) and item.get('type') == 'tool_result':
@@ -331,12 +333,12 @@ def get_last_tool_call(session_file: str) -> dict:
 
 
 @mcp.tool()
-def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> list[dict]:
+def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> dict:
     """List Claude Code sessions from ~/.claude/projects/ directory.
 
     Scans all project directories for JSONL session files and returns
-    metadata for each session. Supports filtering by modification date
-    and project path.
+    lightweight metadata grouped by project. This is a fast directory
+    listing - it only stats files, never reads their contents.
 
     Args:
         days: Lookback period in days (default: 7). Only include sessions
@@ -346,12 +348,12 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> list[d
                        decoded path contains this substring.
 
     Returns:
-        List of session metadata dictionaries, each containing:
-        - session_id: The session UUID (extracted from filename)
-        - project_path: Decoded human-readable project path
-        - file_path: Full absolute path to the JSONL file
-        - last_modified: ISO timestamp of file's last modification
-        - message_count: Number of messages in the session (0 if file is empty)
+        Dictionary with:
+        - total_projects: Number of projects with matching sessions
+        - total_sessions: Total number of matching sessions
+        - projects: Dict keyed by decoded project path, each containing:
+            - encoded_dir: The encoded directory name (for constructing file paths)
+            - sessions: List of dicts with session_id, last_modified, size_kb
 
     Examples:
         >>> list_sessions()  # All sessions from last 7 days
@@ -360,19 +362,20 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> list[d
         >>> list_sessions(days=1, project_filter="work")  # Combined filters
 
     Note:
-        Returns empty list if ~/.claude/projects/ doesn't exist.
-        Sessions are sorted by last_modified (newest first).
+        Returns empty result if ~/.claude/projects/ doesn't exist.
+        Sessions within each project are sorted by last_modified (newest first).
     """
     claude_dir = Path(os.path.expanduser("~/.claude/projects"))
 
-    # Return empty list if directory doesn't exist
+    # Return empty result if directory doesn't exist
     if not claude_dir.exists():
-        return []
+        return {"total_projects": 0, "total_sessions": 0, "projects": {}}
 
     # Calculate cutoff timestamp for date filtering
     cutoff_time = datetime.now(timezone.utc) - timedelta(days=days)
 
-    sessions = []
+    projects = {}
+    total_sessions = 0
 
     # Scan all project directories
     for project_dir in claude_dir.iterdir():
@@ -388,46 +391,59 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> list[d
             if project_filter.lower() not in decoded_path.lower():
                 continue
 
+        project_sessions = []
+
         # Find all JSONL files in this project directory
         for session_file in project_dir.glob("*.jsonl"):
-            # Get file modification time
+            # Get file stats (mtime + size only, no content reading)
             try:
-                mtime = session_file.stat().st_mtime
-                last_modified = datetime.fromtimestamp(mtime, tz=timezone.utc)
+                stat = session_file.stat()
+                last_modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+                size_kb = round(stat.st_size / 1024, 1)
             except OSError:
-                # Skip files we can't stat
                 continue
 
             # Apply date filter
             if last_modified < cutoff_time:
                 continue
 
-            # Extract session_id from filename (remove .jsonl extension)
-            session_id = session_file.stem
-
-            # Count messages (optional optimization: can be slow for large files)
-            message_count = 0
-            try:
-                with open(session_file, 'r', encoding='utf-8') as f:
-                    for line in f:
-                        if line.strip():
-                            message_count += 1
-            except (OSError, UnicodeDecodeError):
-                # If we can't read the file, just report 0 messages
-                message_count = 0
-
-            sessions.append({
-                "session_id": session_id,
-                "project_path": decoded_path,
-                "file_path": str(session_file.absolute()),
+            project_sessions.append({
+                "session_id": session_file.stem,
                 "last_modified": last_modified.isoformat(),
-                "message_count": message_count
+                "size_kb": size_kb,
             })
 
-    # Sort by last_modified (newest first)
-    sessions.sort(key=lambda s: s["last_modified"], reverse=True)
+        if project_sessions:
+            # Sort by last_modified (newest first)
+            project_sessions.sort(key=lambda s: s["last_modified"], reverse=True)
+            projects[decoded_path] = {
+                "encoded_dir": encoded_path,
+                "sessions": project_sessions,
+            }
+            total_sessions += len(project_sessions)
 
-    return sessions
+    return {
+        "total_projects": len(projects),
+        "total_sessions": total_sessions,
+        "projects": projects,
+    }
+
+
+def _get_tool_result_success(message) -> Optional[bool]:
+    """Check if a tool_result message indicates success.
+
+    Args:
+        message: A ParsedMessage of type TOOL_RESULT
+
+    Returns:
+        True if no error, False if error, None if cannot determine
+    """
+    content = get_message_content(message.content)
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and item.get('type') == 'tool_result':
+                return not item.get('is_error', False)
+    return None
 
 
 def _generate_message_preview(message, max_chars=100):
@@ -440,7 +456,7 @@ def _generate_message_preview(message, max_chars=100):
     Returns:
         Truncated text preview with '...' if truncated
     """
-    content = message.content.get('content', [])
+    content = get_message_content(message.content)
 
     # Extract text from content blocks
     text_parts = []
@@ -470,6 +486,47 @@ def _generate_message_preview(message, max_chars=100):
         return full_text
     else:
         return full_text[:max_chars] + '...'
+
+
+def _extract_searchable_text(message) -> str:
+    """Extract all searchable text from a message without truncation.
+
+    Args:
+        message: The parsed message to extract text from
+
+    Returns:
+        All text content concatenated with spaces
+    """
+    content = get_message_content(message.content)
+    text_parts = []
+
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict):
+                if item.get('type') == 'text':
+                    text_parts.append(item.get('text', ''))
+                elif item.get('type') == 'tool_use':
+                    tool_name = item.get('name', '')
+                    tool_input = item.get('input', {})
+                    text_parts.append(tool_name)
+                    if tool_input:
+                        text_parts.append(json.dumps(tool_input, ensure_ascii=False))
+                elif item.get('type') == 'tool_result':
+                    tool_content = item.get('content', '')
+                    if isinstance(tool_content, str):
+                        text_parts.append(tool_content)
+                    elif isinstance(tool_content, list):
+                        for c in tool_content:
+                            if isinstance(c, dict) and c.get('type') == 'text':
+                                text_parts.append(c.get('text', ''))
+                            elif isinstance(c, str):
+                                text_parts.append(c)
+            elif isinstance(item, str):
+                text_parts.append(item)
+    elif isinstance(content, str):
+        text_parts.append(content)
+
+    return ' '.join(text_parts)
 
 
 @mcp.tool()
@@ -546,8 +603,8 @@ def query_session(
                     "ago": format_relative_time(msg.timestamp),
                     "preview": _generate_message_preview(msg),
                     "success": (
-                        msg.content.get('content', [{}])[0].get('is_error', True) == False
-                        if msg.type == MessageType.TOOL_RESULT and msg.content.get('content')
+                        _get_tool_result_success(msg)
+                        if msg.type == MessageType.TOOL_RESULT
                         else None
                     )
                 }
@@ -893,25 +950,349 @@ async def wait_for_activity_tool(
     )
 
 
+@mcp.tool()
+def search_session(
+    session_id: str,
+    query: str,
+    message_types: Optional[list[str]] = None,
+    context_messages: int = 0,
+    max_results: int = 20,
+    format: str = "summary",
+    regex: bool = False,
+    project_path: Optional[str] = None,
+) -> dict:
+    """Search message content within a session by substring or regex.
+
+    Returns matching messages with optional surrounding context.
+
+    Args:
+        session_id: Session UUID to search
+        query: Search string (case-insensitive substring by default)
+        message_types: Filter to specific message types before searching
+        context_messages: Number of messages before/after each match to include
+        max_results: Cap on returned matches (default: 20)
+        format: Output format: "summary", "compact", "full" (default: "summary")
+        regex: If True, treat query as a Python re pattern (default: False)
+        project_path: Optional project path to locate session file
+
+    Returns:
+        Dictionary with total_matches, total_session_messages, query, and messages list
+
+    Raises:
+        ValueError: If session_id not found or regex is invalid
+    """
+    session_file = get_session_file_path(session_id, project_path)
+    if session_file is None:
+        session_file = find_session_file(session_id)
+    if session_file is None:
+        raise ValueError(f"Session file not found for session_id: {session_id}")
+
+    messages = parse_jsonl_file(session_file)
+
+    # Filter by message types if specified
+    if message_types:
+        type_values = set(message_types)
+        filtered = [(i, m) for i, m in enumerate(messages) if m.type.value in type_values]
+    else:
+        filtered = list(enumerate(messages))
+
+    # Compile regex or prepare lowercase query
+    pattern = None
+    query_lower = query.lower()
+    if regex:
+        try:
+            pattern = re.compile(query, re.IGNORECASE)
+        except re.error as e:
+            raise ValueError(f"Invalid regex pattern: {e}")
+
+    # Find matches
+    match_indices = []
+    for orig_idx, msg in filtered:
+        text = _extract_searchable_text(msg)
+        if pattern is not None:
+            if pattern.search(text):
+                match_indices.append(orig_idx)
+        else:
+            if query_lower in text.lower():
+                match_indices.append(orig_idx)
+
+        if len(match_indices) >= max_results:
+            break
+
+    # Build result set with context
+    if context_messages > 0:
+        include_indices = set()
+        for idx in match_indices:
+            start = max(0, idx - context_messages)
+            end = min(len(messages), idx + context_messages + 1)
+            for i in range(start, end):
+                include_indices.add(i)
+        # Sort and build output
+        sorted_indices = sorted(include_indices)
+    else:
+        sorted_indices = match_indices
+
+    match_set = set(match_indices)
+
+    # Format output
+    result_messages = []
+    for idx in sorted_indices:
+        msg = messages[idx]
+        if format == "summary":
+            entry = {
+                "index": idx,
+                "is_match": idx in match_set,
+                "type": msg.type.value,
+                "tool": msg.tool_name if msg.tool_name else None,
+                "ago": format_relative_time(msg.timestamp),
+                "preview": _generate_message_preview(msg),
+            }
+        elif format == "compact":
+            entry = {
+                "index": idx,
+                "is_match": idx in match_set,
+                "type": msg.type.value,
+                "timestamp": msg.timestamp.isoformat(),
+                "session_id": msg.session_id,
+                "tool_name": msg.tool_name,
+                "tool_id": msg.tool_id,
+            }
+        elif format == "full":
+            entry = {
+                "index": idx,
+                "is_match": idx in match_set,
+                "type": msg.type.value,
+                "timestamp": msg.timestamp.isoformat(),
+                "session_id": msg.session_id,
+                "tool_name": msg.tool_name,
+                "tool_id": msg.tool_id,
+                "content": msg.content,
+            }
+        else:
+            raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
+        result_messages.append(entry)
+
+    return {
+        "total_matches": len(match_indices),
+        "total_session_messages": len(messages),
+        "query": query,
+        "messages": result_messages,
+    }
+
+
+@mcp.tool()
+def get_session_summary(
+    session_id: str,
+    project_path: Optional[str] = None,
+) -> dict:
+    """Return a structured overview of an entire session in one call.
+
+    Provides aggregated metadata including message counts, tools used,
+    files read/modified, errors, and user prompts.
+
+    Args:
+        session_id: Session UUID to summarize
+        project_path: Optional project path to locate session file
+
+    Returns:
+        Dictionary with duration, message_counts, user_prompts, tools_used,
+        files_modified, files_read, and errors
+
+    Raises:
+        ValueError: If session_id not found
+    """
+    session_file = get_session_file_path(session_id, project_path)
+    if session_file is None:
+        session_file = find_session_file(session_id)
+    if session_file is None:
+        raise ValueError(f"Session file not found for session_id: {session_id}")
+
+    messages = parse_jsonl_file(session_file)
+
+    if not messages:
+        return {
+            "session_id": session_id,
+            "duration": {"start": None, "end": None, "seconds": 0},
+            "message_counts": {
+                "user": 0, "assistant": 0, "tool_use": 0,
+                "tool_result": 0, "system": 0, "other": 0,
+            },
+            "user_prompts": [],
+            "tools_used": {},
+            "files_modified": [],
+            "files_read": [],
+            "errors": [],
+        }
+
+    # Single pass through all messages
+    user_prompts = []
+    files_modified = set()
+    files_read = set()
+    tools_used = Counter()
+    errors = []
+    message_counts = Counter()
+
+    modify_tools = {"Edit", "Write", "NotebookEdit"}
+    read_tools = {"Read"}
+
+    for idx, msg in enumerate(messages):
+        # Count by type
+        mtype = msg.type
+        if mtype == MessageType.USER:
+            message_counts["user"] += 1
+            user_prompts.append({
+                "index": idx,
+                "preview": _generate_message_preview(msg, max_chars=200),
+                "timestamp": msg.timestamp.isoformat(),
+            })
+        elif mtype == MessageType.ASSISTANT:
+            message_counts["assistant"] += 1
+        elif mtype == MessageType.TOOL_USE:
+            message_counts["tool_use"] += 1
+            if msg.tool_name:
+                tools_used[msg.tool_name] += 1
+            # Extract file paths from tool inputs
+            content = get_message_content(msg.content)
+            if isinstance(content, list):
+                for item in content:
+                    if isinstance(item, dict) and item.get('type') == 'tool_use':
+                        tool_input = item.get('input', {})
+                        if isinstance(tool_input, dict):
+                            fpath = tool_input.get('file_path') or tool_input.get('notebook_path')
+                            if fpath and msg.tool_name:
+                                if msg.tool_name in modify_tools:
+                                    files_modified.add(fpath)
+                                elif msg.tool_name in read_tools:
+                                    files_read.add(fpath)
+        elif mtype == MessageType.TOOL_RESULT:
+            message_counts["tool_result"] += 1
+            # Check for errors
+            content = get_message_content(msg.content)
+            if isinstance(content, list):
+                for item in content:
+                    if isinstance(item, dict) and item.get('type') == 'tool_result':
+                        if item.get('is_error', False):
+                            error_content = item.get('content', '')
+                            if isinstance(error_content, str):
+                                preview = error_content[:200]
+                            elif isinstance(error_content, list):
+                                parts = []
+                                for c in error_content:
+                                    if isinstance(c, dict) and c.get('type') == 'text':
+                                        parts.append(c.get('text', ''))
+                                preview = ' '.join(parts)[:200]
+                            else:
+                                preview = str(error_content)[:200]
+                            if len(errors) < 20:
+                                errors.append({
+                                    "index": idx,
+                                    "tool": msg.tool_id,
+                                    "preview": preview,
+                                })
+        elif mtype == MessageType.SYSTEM:
+            message_counts["system"] += 1
+        else:
+            message_counts["other"] += 1
+
+    # Duration
+    start_ts = messages[0].timestamp
+    end_ts = messages[-1].timestamp
+    duration_seconds = (end_ts - start_ts).total_seconds()
+
+    return {
+        "session_id": session_id,
+        "duration": {
+            "start": start_ts.isoformat(),
+            "end": end_ts.isoformat(),
+            "seconds": round(duration_seconds, 2),
+        },
+        "message_counts": {
+            "user": message_counts["user"],
+            "assistant": message_counts["assistant"],
+            "tool_use": message_counts["tool_use"],
+            "tool_result": message_counts["tool_result"],
+            "system": message_counts["system"],
+            "other": message_counts["other"],
+        },
+        "user_prompts": user_prompts,
+        "tools_used": dict(tools_used),
+        "files_modified": sorted(files_modified),
+        "files_read": sorted(files_read),
+        "errors": errors,
+    }
+
+
+@mcp.tool()
+def get_user_prompts(
+    session_id: str,
+    project_path: Optional[str] = None,
+    max_chars: int = 500,
+) -> dict:
+    """Return just the user messages (the human's requests) in order.
+
+    This tells the narrative arc of a session - what the user asked for,
+    step by step.
+
+    Args:
+        session_id: Session UUID to query
+        project_path: Optional project path to locate session file
+        max_chars: Maximum characters per prompt text (default: 500)
+
+    Returns:
+        Dictionary with session_id, total_prompts, and prompts list
+
+    Raises:
+        ValueError: If session_id not found
+    """
+    session_file = get_session_file_path(session_id, project_path)
+    if session_file is None:
+        session_file = find_session_file(session_id)
+    if session_file is None:
+        raise ValueError(f"Session file not found for session_id: {session_id}")
+
+    messages = parse_jsonl_file(session_file)
+
+    prompts = []
+    for idx, msg in enumerate(messages):
+        if msg.type == MessageType.USER:
+            prompts.append({
+                "index": idx,
+                "timestamp": msg.timestamp.isoformat(),
+                "ago": format_relative_time(msg.timestamp),
+                "text": _generate_message_preview(msg, max_chars=max_chars),
+            })
+
+    return {
+        "session_id": session_id,
+        "total_prompts": len(prompts),
+        "prompts": prompts,
+    }
+
+
 def main():
-    """Run the MCP server using SSE transport.
+    """Run the MCP server using configured transport.
 
     This function is the entry point for the claude-jsonl-mcp server.
-    It starts the FastMCP server with SSE (Server-Sent Events) transport,
-    which allows the daemon to manage the server lifecycle.
+    It starts the FastMCP server with the configured transport type
+    (default: SSE - Server-Sent Events), which allows the daemon to
+    manage the server lifecycle.
 
-    The server exposes 6 MCP tools:
+    The server exposes 9 MCP tools:
     - query_session: Query messages from session files
     - get_session_status: Get quick status overview
     - wait_for_activity_tool: Wait for new session activity
     - get_last_tool_call: Get last tool call and result
     - validate_dispatch: Validate subagent dispatch
     - list_sessions: List recent sessions
+    - search_session: Search message content by substring or regex
+    - get_session_summary: Get structured session overview
+    - get_user_prompts: Get user messages in order
 
     Configuration:
-        Host and port are loaded from config.json:
+        Host, port and transport are loaded from config.json:
         - daemon.host: Host to bind to (default: 127.0.0.1)
         - daemon.port: Port to bind to (default: 8422)
+        - daemon.transport: Transport type (default: sse)
 
     Usage:
         $ claude-jsonl-mcp
@@ -923,10 +1304,11 @@ def main():
     settings = Settings()
     host = settings.daemon.host
     port = settings.daemon.port
+    transport = settings.daemon.transport
 
-    logger.info(f"Starting MCP server on {host}:{port} (SSE transport)")
+    logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
     mcp.run(
-        transport="sse",
+        transport=transport,
         host=host,
         port=port
     )

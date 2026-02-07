@@ -9,7 +9,7 @@ This module provides functionality to:
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Optional
@@ -113,6 +113,34 @@ def decode_project_path(encoded_path: str) -> str:
     return encoded_path.replace('-', '/')
 
 
+def get_message_content(data: dict):
+    """Extract the content field from a JSONL message.
+
+    Claude Code JSONL stores content at data["message"]["content"],
+    not at data["content"]. This helper handles both locations and
+    returns a list of content blocks (or a string for plain user messages).
+
+    Args:
+        data: The parsed JSON message data (full JSONL line)
+
+    Returns:
+        The content value (list of dicts, a string, or empty list)
+    """
+    # Primary location: data["message"]["content"]
+    message = data.get('message')
+    if isinstance(message, dict):
+        content = message.get('content')
+        if content is not None:
+            return content
+
+    # Fallback: data["content"] (older format or non-standard entries)
+    content = data.get('content')
+    if content is not None:
+        return content
+
+    return []
+
+
 def detect_message_type(data: dict) -> MessageType:
     """Detect the type of message from its JSON structure.
 
@@ -147,7 +175,7 @@ def detect_message_type(data: dict) -> MessageType:
 
     if msg_type == 'assistant':
         # Check if content contains tool_use blocks
-        content = data.get('content', [])
+        content = get_message_content(data)
         if isinstance(content, list):
             for item in content:
                 if isinstance(item, dict) and item.get('type') == 'tool_use':
@@ -156,7 +184,7 @@ def detect_message_type(data: dict) -> MessageType:
 
     if msg_type == 'user':
         # Check if content contains tool_result blocks
-        content = data.get('content', [])
+        content = get_message_content(data)
         if isinstance(content, list):
             for item in content:
                 if isinstance(item, dict) and item.get('type') == 'tool_result':
@@ -206,7 +234,7 @@ def parse_jsonl_file(file_path: Path) -> list[ParsedMessage]:
             try:
                 timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
             except (ValueError, AttributeError):
-                timestamp = datetime.now()
+                timestamp = datetime.now(timezone.utc)
 
             # Extract session_id
             session_id = data.get('sessionId', data.get('session_id', ''))
@@ -216,7 +244,7 @@ def parse_jsonl_file(file_path: Path) -> list[ParsedMessage]:
             tool_id = None
 
             if msg_type == MessageType.TOOL_USE:
-                content = data.get('content', [])
+                content = get_message_content(data)
                 if isinstance(content, list):
                     for item in content:
                         if isinstance(item, dict) and item.get('type') == 'tool_use':
@@ -225,7 +253,7 @@ def parse_jsonl_file(file_path: Path) -> list[ParsedMessage]:
                             break
 
             if msg_type == MessageType.TOOL_RESULT:
-                content = data.get('content', [])
+                content = get_message_content(data)
                 if isinstance(content, list):
                     for item in content:
                         if isinstance(item, dict) and item.get('type') == 'tool_result':
