@@ -27,6 +27,7 @@ class MessageType(Enum):
     QUEUE_OPERATION = "queue-operation"
     SYSTEM = "system"
     FILE_HISTORY = "file-history-snapshot"
+    PROGRESS = "progress"
     UNKNOWN = "unknown"
 
 
@@ -237,6 +238,7 @@ def detect_message_type(data: dict) -> MessageType:
     Detection logic:
         - 'queue-operation' type -> QUEUE_OPERATION
         - 'file-history-snapshot' type -> FILE_HISTORY
+        - 'progress' type -> PROGRESS
         - 'system' type -> SYSTEM
         - 'assistant' type:
             - With tool_use content -> TOOL_USE
@@ -253,6 +255,9 @@ def detect_message_type(data: dict) -> MessageType:
 
     if msg_type == 'file-history-snapshot':
         return MessageType.FILE_HISTORY
+
+    if msg_type == 'progress':
+        return MessageType.PROGRESS
 
     if msg_type == 'system':
         return MessageType.SYSTEM

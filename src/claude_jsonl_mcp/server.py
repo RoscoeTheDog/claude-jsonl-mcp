@@ -333,7 +333,7 @@ def get_last_tool_call(session_file: str) -> dict:
 
 
 @mcp.tool()
-def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> dict:
+def list_sessions(days: int = 7, project_filter: Optional[str] = None, max_sessions: int = 50) -> dict:
     """List Claude Code sessions from ~/.claude/projects/ directory.
 
     Scans all project directories for JSONL session files and returns
@@ -346,6 +346,8 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> dict:
         project_filter: Optional substring to filter project paths (case-insensitive).
                        If provided, only returns sessions from projects whose
                        decoded path contains this substring.
+        max_sessions: Maximum sessions to return per project (default: 50).
+                     Most recent sessions are kept. Use 0 for unlimited.
 
     Returns:
         Dictionary with:
@@ -416,6 +418,9 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None) -> dict:
         if project_sessions:
             # Sort by last_modified (newest first)
             project_sessions.sort(key=lambda s: s["last_modified"], reverse=True)
+            # Apply per-project limit
+            if max_sessions > 0 and len(project_sessions) > max_sessions:
+                project_sessions = project_sessions[:max_sessions]
             projects[decoded_path] = {
                 "encoded_dir": encoded_path,
                 "sessions": project_sessions,
@@ -1115,7 +1120,7 @@ def get_session_summary(
             "duration": {"start": None, "end": None, "seconds": 0},
             "message_counts": {
                 "user": 0, "assistant": 0, "tool_use": 0,
-                "tool_result": 0, "system": 0, "other": 0,
+                "tool_result": 0, "system": 0, "progress": 0, "other": 0,
             },
             "user_prompts": [],
             "tools_used": {},
@@ -1191,12 +1196,24 @@ def get_session_summary(
                                 })
         elif mtype == MessageType.SYSTEM:
             message_counts["system"] += 1
+        elif mtype == MessageType.PROGRESS:
+            message_counts["progress"] += 1
         else:
             message_counts["other"] += 1
 
-    # Duration
-    start_ts = messages[0].timestamp
-    end_ts = messages[-1].timestamp
+    # Duration: use only user/assistant/tool messages for accurate timestamps
+    # (progress/file-history messages may have fallback timestamps)
+    meaningful_types = {
+        MessageType.USER, MessageType.ASSISTANT,
+        MessageType.TOOL_USE, MessageType.TOOL_RESULT,
+    }
+    meaningful_msgs = [m for m in messages if m.type in meaningful_types]
+    if meaningful_msgs:
+        start_ts = meaningful_msgs[0].timestamp
+        end_ts = meaningful_msgs[-1].timestamp
+    else:
+        start_ts = messages[0].timestamp
+        end_ts = messages[-1].timestamp
     duration_seconds = (end_ts - start_ts).total_seconds()
 
     return {
@@ -1212,6 +1229,7 @@ def get_session_summary(
             "tool_use": message_counts["tool_use"],
             "tool_result": message_counts["tool_result"],
             "system": message_counts["system"],
+            "progress": message_counts["progress"],
             "other": message_counts["other"],
         },
         "user_prompts": user_prompts,
