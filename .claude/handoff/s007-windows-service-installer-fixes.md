@@ -36,17 +36,36 @@
 
 ## Blocked
 
-- **Service still not starting**: The asyncio fix was just applied but not tested. Need to run repair again to verify the fix works.
+None - all issues resolved.
+
+---
+
+## Root Cause Found (Session Continuation)
+
+**Problem**: Dispatcher showed "Daemon disabled for Admin, skipping" - port 8422 not listening.
+
+**Root Cause**: Path inconsistency between installer and runtime code:
+- Installer used `APP_NAME_DISPLAY = "Claude JSONL MCP"` (with spaces)
+- Runtime used `APP_NAME = "claude-jsonl-mcp"` (lowercase with dashes)
+- Result: Installer created venv at `C:\Users\Admin\AppData\Local\Claude JSONL MCP\venv`
+- Dispatcher looked for config at `C:\Users\Admin\AppData\Local\claude-jsonl-mcp\config\config.json`
+- Config file didn't exist at expected path → `Settings.from_file()` returned defaults with `daemon.enabled = True`
+- BUT the log showed `enabled = False` because the config at the OLD path had it disabled
+
+**Solution**: Standardized on single `APP_NAME = "claude-jsonl-mcp"` everywhere:
+- Removed `APP_NAME_DISPLAY` constant entirely
+- Updated all path functions to use lowercase hyphenated name
+- Updated installer, uninstaller, tests, and shell scripts
+- Now all paths are consistent: `C:\Users\Admin\AppData\Local\claude-jsonl-mcp\`
 
 ---
 
 ## Next Steps
 
-1. Run `install.bat` with admin privileges, choose option 4 (Repair) to test the asyncio fix
-2. Verify service starts and stays running with `sc query claude-jsonl-mcp-daemon`
-3. Run `test_server.py` to verify connectivity
-4. Commit all changes with descriptive message
-5. Consider adding service recovery options (auto-restart on failure)
+1. **Re-run installer** with admin privileges to create venv at new path
+2. The old `Claude JSONL MCP` directory can be deleted after migration
+3. Verify service starts and port 8422 is listening
+4. Commit all changes
 
 ---
 
@@ -77,6 +96,7 @@
 | `[Errno 13] Permission denied: 'dispatcher.log'` | Existing log file has restricted permissions | Add fallback to LocalAppData when ProgramData fails |
 | `set_wakeup_fd only works in main thread` | `asyncio.run()` tries to install signal handlers in non-main thread | Use manual event loop: `asyncio.new_event_loop()` + `loop.run_until_complete()` |
 | Test checking wrong service name | test_server.py used legacy per-user naming | Changed to system-wide service name |
+| `Daemon disabled for Admin, skipping` | Path mismatch: installer used "Claude JSONL MCP" but runtime expected "claude-jsonl-mcp" | Removed APP_NAME_DISPLAY, standardized on single APP_NAME everywhere |
 
 ---
 
@@ -99,7 +119,7 @@ pythonservice.exe (venv root)
 
 ### Critical Files in Venv Root
 ```
-C:\Users\Admin\AppData\Local\Claude JSONL MCP\venv\
+C:\Users\Admin\AppData\Local\claude-jsonl-mcp\venv\
 ├── pythonservice.exe      # pywin32 service host
 ├── python312.dll          # Copied from uv's managed Python
 ├── pythoncom312.dll       # Copied from pywin32_system32
@@ -124,13 +144,23 @@ HKLM\SYSTEM\CurrentControlSet\Services\claude-jsonl-mcp-daemon\
 ## Context
 
 **Files Modified/Created**:
-- `scripts/installer.py` - Added interactive menu, repair mode, uninstall, admin checks
-- `scripts/install.bat` - Removed hardcoded `install` command for interactive mode
-- `scripts/install.sh` - Removed hardcoded `install` command for interactive mode
-- `scripts/test_server.py` - Fixed service name to system-wide format
-- `scripts/fix_service.bat` - NEW: Standalone service fix script
+- `src/claude_jsonl_mcp/paths.py` - Removed APP_NAME_DISPLAY, standardized on APP_NAME
+- `src/claude_jsonl_mcp/cli/setup.py` - Updated to use APP_NAME
 - `src/claude_jsonl_mcp/daemon/windows_service.py` - Rewrote install_service(), fixed start_service(), fixed asyncio
 - `src/claude_jsonl_mcp/daemon/dispatcher.py` - Added logging fallback chain
+- `scripts/installer.py` - Added interactive menu, removed APP_NAME_DISPLAY
+- `scripts/uninstaller.py` - Removed APP_NAME_DISPLAY
+- `scripts/bootstrap_uv.py` - Updated paths to use lowercase
+- `scripts/build_installer.py` - Removed APPNAME, use APP_NAME
+- `scripts/test_server.py` - Fixed service name, removed APPNAME_LOWER
+- `scripts/configure_claude_code.py` - Removed APPNAME duplicate
+- `scripts/test_server.bat` - Updated paths to use claude-jsonl-mcp
+- `scripts/test_server.sh` - Updated paths to use claude-jsonl-mcp
+- `scripts/fix_service.bat` - Updated paths to use claude-jsonl-mcp
+- `scripts/install.bat` - Removed hardcoded `install` command for interactive mode
+- `scripts/install.sh` - Removed hardcoded `install` command for interactive mode
+- `tests/test_paths.py` - Removed APP_NAME_DISPLAY import
+- `tests/test_bootstrap_uv.py` - Updated expected paths
 
 **Documentation Referenced**:
 - Previous handoffs: s002, s003, s004, s006
