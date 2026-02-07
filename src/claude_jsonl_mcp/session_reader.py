@@ -70,47 +70,131 @@ def encode_project_path(path: str | Path) -> str:
 def decode_project_path(encoded_path: str) -> str:
     """Decode an encoded project path back to a readable path.
 
-    This attempts to reverse the encoding done by encode_project_path.
-    Since the encoding is lossy (all special chars become '-'), we use
-    heuristics to determine the original path format:
-    - If starts with single letter followed by '--': Windows path (C:--)
-    - If starts with '-': Unix absolute path (/)
-    - Otherwise: relative path or ambiguous
+    Since encoding is lossy (colons, slashes, and hyphens all become '-'),
+    this function uses filesystem validation to reconstruct the original
+    path accurately. It walks the encoded segments greedily, checking
+    which combinations correspond to real directories on disk.
+
+    Falls back to naive replacement when filesystem validation isn't
+    possible (e.g., path no longer exists or is on a different machine).
 
     Args:
         encoded_path: The encoded path string
 
     Returns:
-        A reconstructed path string (best effort)
+        A reconstructed path string
 
     Examples:
-        >>> decode_project_path('C--Users-Admin-project')
-        'C:/Users/Admin/project'
-        >>> decode_project_path('-home-user-project')
-        '/home/user/project'
-
-    Note:
-        Decoding is lossy and best-effort. The result may not exactly
-        match the original path, but should be human-readable.
+        >>> decode_project_path('C--Users-Admin-Documents-GitHub-claude-jsonl-mcp')
+        'C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp'
+        >>> decode_project_path('-home-user-my-project')
+        '/home/user/my-project'
     """
     if not encoded_path:
         return ''
 
-    # Windows path: starts with single letter followed by '--'
-    # Example: 'C--Users-Admin-project' -> 'C:/Users/Admin/project'
-    if len(encoded_path) >= 3 and encoded_path[1:3] == '--' and encoded_path[0].isalpha():
-        drive_letter = encoded_path[0]
-        rest = encoded_path[3:].replace('-', '/')
-        return f"{drive_letter}:/{rest}"
+    # Split into dash-separated tokens
+    tokens = encoded_path.split('-')
 
-    # Unix absolute path: starts with '-'
-    # Example: '-home-user-project' -> '/home/user/project'
-    if encoded_path.startswith('-'):
-        return '/' + encoded_path[1:].replace('-', '/')
+    # Determine path prefix and starting token index
+    # Windows: first token is drive letter, second is empty (from '--')
+    # Unix: first token is empty (from leading '-')
+    prefix = ''
+    start_idx = 0
 
-    # Relative or ambiguous path
-    # Example: 'project-name' -> 'project/name'
-    return encoded_path.replace('-', '/')
+    if (len(tokens) >= 3
+            and len(tokens[0]) == 1
+            and tokens[0].isalpha()
+            and tokens[1] == ''):
+        # Windows path: 'C--Users-...' -> tokens = ['C', '', 'Users', ...]
+        prefix = f"{tokens[0]}:/"
+        start_idx = 2
+    elif tokens[0] == '' and len(tokens) > 1:
+        # Unix absolute path: '-home-...' -> tokens = ['', 'home', ...]
+        prefix = '/'
+        start_idx = 1
+
+    # Filter out empty tokens from consecutive dashes ('--' mid-path
+    # represents ':' in original, but after drive letter is already handled,
+    # remaining empty tokens are artifacts we can skip)
+    remaining_tokens = [t for t in tokens[start_idx:] if t]
+    if not remaining_tokens:
+        return prefix.rstrip('/')
+
+    # Greedy filesystem-validated reconstruction
+    resolved = _resolve_tokens_via_fs(prefix, remaining_tokens)
+    if resolved is not None:
+        return resolved
+
+    # Fallback: naive join (all dashes become path separators)
+    return prefix + '/'.join(remaining_tokens)
+
+
+def _resolve_tokens_via_fs(prefix: str, tokens: list[str]) -> Optional[str]:
+    """Resolve dash-separated tokens into a real path using filesystem checks.
+
+    Uses a greedy algorithm: at each step, try appending the next token
+    to the current segment with a hyphen. If the resulting path exists,
+    keep accumulating. Otherwise, commit the current segment as a path
+    component and start a new one.
+
+    Args:
+        prefix: The path prefix (e.g., 'C:/' or '/')
+        tokens: List of dash-separated tokens to resolve
+
+    Returns:
+        The resolved path string, or None if the base prefix doesn't exist
+    """
+    base = Path(prefix) if prefix else Path('.')
+    if not base.exists():
+        return None
+
+    segments = []  # Resolved path segments
+    current = tokens[0]  # Current segment being built
+
+    for token in tokens[1:]:
+        # Try extending current segment with a hyphen
+        candidate_extended = current + '-' + token
+        # Try starting a new segment
+        candidate_new_seg = current
+
+        # Build full paths for both candidates
+        path_if_extended = base / '/'.join(segments + [candidate_extended])
+        path_if_new_seg = base / '/'.join(segments + [candidate_new_seg, token])
+
+        if path_if_extended.exists():
+            # Hyphenated name exists on disk - keep accumulating
+            current = candidate_extended
+        elif path_if_new_seg.exists():
+            # Splitting here leads to a valid path - commit segment
+            segments.append(current)
+            current = token
+        else:
+            # Neither exists yet. Check if we're mid-path (more tokens ahead)
+            # by testing just the segments-so-far + current as a directory.
+            path_current = base / '/'.join(segments + [candidate_new_seg])
+            if path_current.exists():
+                # The current segment is a real directory, so start new segment
+                segments.append(current)
+                current = token
+            else:
+                # Current segment doesn't exist as dir either - keep hyphenating
+                # (it may be a deep path component we haven't reached yet)
+                current = candidate_extended
+
+    segments.append(current)
+    result = prefix + '/'.join(segments)
+
+    # Validate the final result exists
+    if Path(result).exists():
+        return result
+
+    # If full path doesn't exist, still return it if at least the parent does
+    parent = Path(result).parent
+    if parent.exists():
+        return result
+
+    return None
 
 
 def get_message_content(data: dict):
