@@ -21,16 +21,20 @@ class DaemonConfig(BaseModel):
         enabled: Whether the daemon should run
         host: Host to bind the daemon to
         port: Port to bind the daemon to
+        transport: MCP transport type (sse or stdio)
         log_level: Logging level (DEBUG, INFO, WARNING, ERROR)
         config_poll_seconds: How often to check for config file changes
         session_poll_seconds: How often to poll for session updates
+        wait_for_session: Whether to wait for Claude session before starting
     """
     enabled: bool = True
     host: str = '127.0.0.1'
-    port: int = 8450
-    log_level: str = 'INFO'
+    port: int = 8422
+    transport: str = 'sse'
+    log_level: str = 'DEBUG'
     config_poll_seconds: int = 3
     session_poll_seconds: int = 3
+    wait_for_session: bool = True
 
 
 class ServerConfig(BaseModel):
@@ -94,6 +98,30 @@ class Settings(BaseSettings):
                 pass
 
         return values
+
+
+    @classmethod
+    def from_file(cls, config_path: Path) -> 'Settings':
+        """Load settings from a specific config file path.
+
+        Used by the multi-user dispatcher to load per-user configuration
+        from an explicit path rather than the default location.
+
+        Args:
+            config_path: Explicit path to the config.json file
+
+        Returns:
+            Settings instance loaded from the given file, or defaults
+            if the file does not exist or is invalid.
+        """
+        if config_path.exists():
+            try:
+                with open(config_path, 'r', encoding='utf-8') as f:
+                    file_config = json.load(f)
+                return cls(**file_config)
+            except (json.JSONDecodeError, OSError):
+                pass
+        return cls()
 
 
 def get_settings() -> Settings:

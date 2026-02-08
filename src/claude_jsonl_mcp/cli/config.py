@@ -2,18 +2,23 @@
 
 import typer
 
-from ..config import Settings
+from ..config import DaemonConfig, Settings
 from ..paths import get_config_file_path
 
 app = typer.Typer(name='config', help='Configuration management')
 
 
 @app.command()
-def init(force: bool = typer.Option(False, '--force', '-f', help='Overwrite existing config file')):
+def init(
+    port: int = typer.Option(None, '--port', '-p', help='Daemon port (default: 8422)'),
+    no_interactive: bool = typer.Option(False, '--no-interactive', help='Skip interactive prompts'),
+    force: bool = typer.Option(False, '--force', '-f', help='Overwrite existing config file')
+):
     """Generate default configuration file at platform-appropriate location.
 
     Creates config.json with default daemon and server settings.
     Use --force to overwrite an existing configuration file.
+    Use --port to specify custom port, or use interactive mode for prompts.
     """
     try:
         config_path = get_config_file_path()
@@ -27,8 +32,44 @@ def init(force: bool = typer.Option(False, '--force', '-f', help='Overwrite exis
         # Create parent directories
         config_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Generate default settings as JSON
-        settings = Settings()
+        # Build daemon config with CLI overrides or prompts
+        daemon_config_params = {}
+
+        # Handle port
+        if port is not None:
+            daemon_config_params['port'] = port
+        elif not no_interactive:
+            # Auto-detect an available port as the default suggestion
+            try:
+                from .setup import find_available_port
+                auto_port = find_available_port()
+            except Exception:
+                auto_port = 8422
+            prompted_port = typer.prompt('Daemon port', default=auto_port, type=int)
+            daemon_config_params['port'] = prompted_port
+        else:
+            # Non-interactive with no explicit port: auto-detect
+            try:
+                from .setup import find_available_port
+                daemon_config_params['port'] = find_available_port()
+            except Exception:
+                pass  # Fall back to DaemonConfig default (8422)
+
+        # Handle log level
+        if not no_interactive:
+            log_level = typer.prompt(
+                'Log level (DEBUG/INFO/WARNING/ERROR)',
+                default='DEBUG',
+                type=str
+            )
+            # Validate and normalize
+            log_level_upper = log_level.upper()
+            if log_level_upper in ('DEBUG', 'INFO', 'WARNING', 'ERROR'):
+                daemon_config_params['log_level'] = log_level_upper
+
+        # Create daemon config and settings
+        daemon_config = DaemonConfig(**daemon_config_params)
+        settings = Settings(daemon=daemon_config)
         config_json = settings.model_dump_json(indent=2)
 
         # Write to file

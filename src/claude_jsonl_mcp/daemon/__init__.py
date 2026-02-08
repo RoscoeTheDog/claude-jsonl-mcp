@@ -1,10 +1,12 @@
 """Daemon package for MCP server lifecycle management.
 
-This package provides the BootstrapDaemon class that monitors user sessions
-and configuration to automatically manage the MCP server process.
+This package provides:
+- BootstrapDaemon: Single-user daemon for CLI and non-Windows platforms
+- MultiUserDispatcher: Multi-user dispatcher for Windows service context
 
-On Windows, it also provides Windows service infrastructure via windows_service
-module (requires pywin32).
+On Windows with pywin32, it also provides Windows service infrastructure
+via the windows_service module, which uses MultiUserDispatcher to manage
+per-user MCP server workers.
 """
 
 import sys
@@ -21,9 +23,10 @@ __all__ = [
     'InstallerBase',
 ]
 
-# Windows service components (only available on Windows with pywin32)
+# Windows-specific components (only available on Windows with pywin32)
 if sys.platform == 'win32':
     try:
+        from .dispatcher import MultiUserDispatcher
         from .windows_service import (
             ClaudeJsonlMcpService,
             install_service,
@@ -32,6 +35,7 @@ if sys.platform == 'win32':
             uninstall_service,
         )
         __all__.extend([
+            'MultiUserDispatcher',
             'ClaudeJsonlMcpService',
             'install_service',
             'start_service',

@@ -43,5 +43,11 @@ try:
 except ImportError:
     pass
 
+try:
+    from .setup import app as setup_app
+    app.add_typer(setup_app, name="setup")
+except ImportError:
+    pass
+
 
 __all__ = ["app"]

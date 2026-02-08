@@ -1,7 +1,0 @@
-{"type":"user","timestamp":"2026-01-31T10:00:00Z","sessionId":"test-session-1","content":"Hello, can you help me with Python?"}
-{"type":"assistant","timestamp":"2026-01-31T10:00:05Z","sessionId":"test-session-1","content":"I'd be happy to help with Python! What would you like to know?"}
-{"type":"assistant","timestamp":"2026-01-31T10:00:10Z","sessionId":"test-session-1","content":[{"type":"tool_use","id":"toolu_01ABC123","name":"Read","input":{"file_path":"/home/user/script.py"}}]}
-{"type":"user","timestamp":"2026-01-31T10:00:15Z","sessionId":"test-session-1","content":[{"type":"tool_result","tool_use_id":"toolu_01ABC123","content":"def hello():\n    print('Hello World')"}]}
-{"type":"queue-operation","timestamp":"2026-01-31T10:00:20Z","sessionId":"test-session-1","operation":"add","data":{"task":"review code"}}
-{"type":"system","timestamp":"2026-01-31T10:00:25Z","sessionId":"test-session-1","content":"System initialization complete"}
-{"type":"file-history-snapshot","timestamp":"2026-01-31T10:00:30Z","sessionId":"test-session-1","files":[{"path":"script.py","version":1}]}

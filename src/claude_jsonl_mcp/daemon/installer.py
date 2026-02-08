@@ -25,7 +25,6 @@ Example:
     'RUNNING'
 """
 
-import os
 import subprocess
 import sys
 from abc import ABC, abstractmethod
@@ -110,19 +109,19 @@ class WindowsServiceInstaller(InstallerBase):
     Implementation Details:
         - Uses subprocess to call 'sc' commands for start/stop/status/list
         - Delegates install/uninstall to windows_service.py functions
-        - Service name format: claude-jsonl-mcp-daemon-{username}
+        - Single system-wide service name: claude-jsonl-mcp-daemon
 
     Security:
         All operations require administrator elevation (UAC prompt)
     """
 
     def _service_name(self) -> str:
-        """Generate the per-user Windows service name.
+        """Get the system-wide Windows service name.
 
         Returns:
-            str: Service name in format 'claude-jsonl-mcp-daemon-{username}'
+            str: Service name 'claude-jsonl-mcp-daemon'
         """
-        return f'claude-jsonl-mcp-daemon-{os.getlogin()}'
+        return 'claude-jsonl-mcp-daemon'
 
     def install(self, **kwargs) -> None:
         """Install the Windows service.

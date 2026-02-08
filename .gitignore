@@ -1,10 +1,26 @@
+# MCP tool caches
 .serena/
 .claude-context/
+
+# Claude Code local config
+.claude/
 
 # Python
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
 dist/
 *.egg-info/
+
+# Coverage
+coverage.json
+htmlcov/
+.coverage
+
+# Logs
+*.log
+
+# Windows artifacts
+nul

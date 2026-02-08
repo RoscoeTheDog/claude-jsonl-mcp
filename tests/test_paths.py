@@ -11,6 +11,13 @@ from claude_jsonl_mcp.paths import (
     get_data_dir,
     get_install_dir,
     get_logs_dir,
+    get_shared_dir,
+    get_shared_python_dir,
+    get_shared_uv_dir,
+    get_user_dir,
+    get_user_config_file_path,
+    get_user_logs_dir,
+    get_venv_dir,
 )
 
 
@@ -168,3 +175,260 @@ def test_config_file_path_parent_is_config_dir():
     config_dir = get_config_dir()
 
     assert config_file.parent == config_dir
+
+
+def test_get_shared_dir_returns_path():
+    """Test get_shared_dir returns a Path object."""
+    shared_dir = get_shared_dir()
+
+    assert isinstance(shared_dir, Path)
+    assert shared_dir.is_absolute()
+
+
+def test_get_shared_python_dir_returns_path():
+    """Test get_shared_python_dir returns a Path object."""
+    shared_python_dir = get_shared_python_dir()
+
+    assert isinstance(shared_python_dir, Path)
+    assert shared_python_dir.is_absolute()
+    assert 'python' in str(shared_python_dir)
+
+
+def test_get_shared_uv_dir_returns_path():
+    """Test get_shared_uv_dir returns a Path object."""
+    shared_uv_dir = get_shared_uv_dir()
+
+    assert isinstance(shared_uv_dir, Path)
+    assert shared_uv_dir.is_absolute()
+    assert 'uv' in str(shared_uv_dir)
+
+
+def test_get_user_dir_returns_path():
+    """Test get_user_dir returns a Path object."""
+    user_dir = get_user_dir()
+
+    assert isinstance(user_dir, Path)
+    assert user_dir.is_absolute()
+
+
+def test_get_venv_dir_returns_path():
+    """Test get_venv_dir returns a Path object."""
+    venv_dir = get_venv_dir()
+
+    assert isinstance(venv_dir, Path)
+    assert venv_dir.is_absolute()
+    assert 'venv' in str(venv_dir)
+
+
+def test_shared_dir_on_windows(monkeypatch):
+    """Test shared dir structure on Windows platform."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setenv('PROGRAMDATA', 'C:\\ProgramData')
+
+    shared_dir = get_shared_dir()
+
+    assert isinstance(shared_dir, Path)
+    assert APP_NAME in str(shared_dir)
+    assert 'ProgramData' in str(shared_dir)
+
+
+def test_shared_dir_on_darwin(monkeypatch):
+    """Test shared dir structure on macOS platform."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+
+    shared_dir = get_shared_dir()
+
+    assert isinstance(shared_dir, Path)
+    assert shared_dir.parts[-1] == APP_NAME
+    assert 'Library' in shared_dir.parts
+    assert 'Application Support' in shared_dir.parts
+
+
+def test_shared_dir_on_linux(monkeypatch):
+    """Test shared dir structure on Linux platform."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+
+    shared_dir = get_shared_dir()
+
+    assert isinstance(shared_dir, Path)
+    assert shared_dir.parts[-1] == APP_NAME
+    assert 'opt' in shared_dir.parts
+
+
+def test_user_dir_on_windows(monkeypatch):
+    """Test user dir structure on Windows platform."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setenv('LOCALAPPDATA', 'C:\\Users\\TestUser\\AppData\\Local')
+
+    user_dir = get_user_dir()
+
+    assert isinstance(user_dir, Path)
+    assert APP_NAME in str(user_dir)
+
+
+def test_user_dir_on_darwin(monkeypatch):
+    """Test user dir structure on macOS platform."""
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+
+    user_dir = get_user_dir()
+
+    assert isinstance(user_dir, Path)
+    assert user_dir.parts[-1] == APP_NAME
+    assert 'Library' in user_dir.parts
+    assert 'Application Support' in user_dir.parts
+
+
+def test_user_dir_on_linux(monkeypatch):
+    """Test user dir structure on Linux platform."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+
+    user_dir = get_user_dir()
+
+    assert isinstance(user_dir, Path)
+    assert user_dir.parts[-1] == APP_NAME
+    assert '.local' in user_dir.parts
+    assert 'share' in user_dir.parts
+
+
+def test_xdg_config_home_respected(monkeypatch):
+    """Test that XDG_CONFIG_HOME is respected on Linux."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setenv('XDG_CONFIG_HOME', '/custom/config')
+
+    config_dir = get_config_dir()
+
+    assert isinstance(config_dir, Path)
+    assert 'custom' in config_dir.parts
+    assert 'config' in config_dir.parts
+    assert APP_NAME in str(config_dir)
+
+
+def test_xdg_state_home_respected(monkeypatch):
+    """Test that XDG_STATE_HOME is respected on Linux."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setenv('XDG_STATE_HOME', '/custom/state')
+
+    logs_dir = get_logs_dir()
+
+    assert isinstance(logs_dir, Path)
+    assert 'custom' in logs_dir.parts
+    assert 'state' in logs_dir.parts
+    assert APP_NAME in str(logs_dir)
+    assert 'logs' in str(logs_dir)
+
+
+def test_xdg_data_home_respected(monkeypatch):
+    """Test that XDG_DATA_HOME is respected on Linux."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setenv('XDG_DATA_HOME', '/custom/data')
+
+    data_dir = get_data_dir()
+
+    assert isinstance(data_dir, Path)
+    assert 'custom' in data_dir.parts
+    assert 'data' in data_dir.parts
+    assert APP_NAME in str(data_dir)
+
+
+def test_xdg_fallback_when_not_set(monkeypatch):
+    """Test fallback behavior when XDG variables are not set."""
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.delenv('XDG_CONFIG_HOME', raising=False)
+    monkeypatch.delenv('XDG_STATE_HOME', raising=False)
+    monkeypatch.delenv('XDG_DATA_HOME', raising=False)
+
+    config_dir = get_config_dir()
+    logs_dir = get_logs_dir()
+    data_dir = get_data_dir()
+
+    assert '.config' in config_dir.parts
+    assert '.local' in logs_dir.parts
+    assert 'state' in logs_dir.parts
+    assert '.local' in data_dir.parts
+    assert 'share' in data_dir.parts
+
+
+def test_venv_dir_uses_user_dir(monkeypatch):
+    """Test that venv_dir is a subdirectory of user_dir."""
+    venv_dir = get_venv_dir()
+    user_dir = get_user_dir()
+
+    assert venv_dir.parent == user_dir
+    assert venv_dir.name == 'venv'
+
+
+def test_shared_python_dir_uses_shared_dir(monkeypatch):
+    """Test that shared_python_dir is a subdirectory of shared_dir."""
+    shared_python_dir = get_shared_python_dir()
+    shared_dir = get_shared_dir()
+
+    assert shared_python_dir.parent == shared_dir
+    assert shared_python_dir.name == 'python'
+
+
+def test_all_new_paths_are_absolute():
+    """Test that all new path functions return absolute paths."""
+    paths = [
+        get_shared_dir(),
+        get_shared_python_dir(),
+        get_shared_uv_dir(),
+        get_user_dir(),
+        get_venv_dir(),
+    ]
+
+    for path in paths:
+        assert path.is_absolute(), f"Path {path} is not absolute"
+
+
+def test_get_user_logs_dir_returns_path(monkeypatch):
+    """Test get_user_logs_dir returns correct per-user ProgramData path."""
+    monkeypatch.setenv('PROGRAMDATA', 'C:\\ProgramData')
+
+    logs_dir = get_user_logs_dir('alice')
+
+    assert isinstance(logs_dir, Path)
+    assert logs_dir.is_absolute()
+    assert 'alice' in str(logs_dir)
+    assert APP_NAME in str(logs_dir)
+    assert 'logs' in str(logs_dir)
+
+
+def test_get_user_logs_dir_different_users(monkeypatch):
+    """Test get_user_logs_dir returns different paths for different users."""
+    monkeypatch.setenv('PROGRAMDATA', 'C:\\ProgramData')
+
+    alice_dir = get_user_logs_dir('alice')
+    bob_dir = get_user_logs_dir('bob')
+
+    assert alice_dir != bob_dir
+    assert 'alice' in str(alice_dir)
+    assert 'bob' in str(bob_dir)
+
+
+def test_get_user_logs_dir_fallback_programdata(monkeypatch):
+    """Test get_user_logs_dir falls back to C:\\ProgramData when env not set."""
+    monkeypatch.delenv('PROGRAMDATA', raising=False)
+
+    logs_dir = get_user_logs_dir('testuser')
+
+    assert isinstance(logs_dir, Path)
+    assert 'ProgramData' in str(logs_dir)
+    assert 'testuser' in str(logs_dir)
+
+
+def test_get_user_config_file_path_structure(monkeypatch):
+    """Test get_user_config_file_path constructs correct path structure."""
+    monkeypatch.setattr(sys, 'platform', 'win32')
+
+    # Mock _get_user_profile_path to avoid registry lookups
+    from unittest.mock import patch
+    with patch('claude_jsonl_mcp.paths._get_user_profile_path',
+               return_value=Path('C:/Users/testuser')):
+        config_path = get_user_config_file_path('testuser')
+
+    assert isinstance(config_path, Path)
+    assert config_path.name == 'config.json'
+    assert APP_NAME in str(config_path)
+    assert 'AppData' in str(config_path)
+    assert 'Local' in str(config_path)
+    assert 'config' in str(config_path)

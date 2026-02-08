@@ -38,14 +38,38 @@ def _get_installer():
 
 
 @app.command()
-def install():
+def install(
+    force: bool = typer.Option(False, "--force", "-f", help="Force reinstall if service already exists")
+):
     """Install claude-jsonl-mcp as an OS service.
 
     Registers the daemon to start automatically on system boot.
     Platform-specific: uses NSSM (Windows), launchd (macOS), or systemd (Linux).
+
+    Use --force to reinstall if the service is already installed.
     """
     try:
         installer = _get_installer()
+
+        # Check if already installed
+        current_status = installer.status()
+        if current_status != 'UNKNOWN' and not force:
+            typer.echo(f"[!] Service already installed (status: {current_status})")
+            typer.echo("    Use --force to reinstall")
+            raise typer.Exit(1)
+
+        # Force reinstall: stop and uninstall first
+        if force and current_status != 'UNKNOWN':
+            typer.echo("Force reinstall: removing existing service...")
+            try:
+                installer.stop()
+            except Exception:
+                pass  # May already be stopped
+            try:
+                installer.uninstall()
+            except Exception:
+                pass  # May fail, proceed anyway
+
         installer.install()
         typer.echo("[OK] Service installed successfully")
         typer.echo("Use 'claude-jsonl-mcp bootstrap start' to start the service")

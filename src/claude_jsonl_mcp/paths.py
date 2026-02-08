@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 __all__ = [
+    'APP_NAME',
     'get_install_dir',
     'get_config_dir',
     'get_logs_dir',
@@ -19,10 +20,11 @@ __all__ = [
     'get_user_dir',
     'get_venv_dir',
     'get_config_file_path',
+    'get_user_config_file_path',
+    'get_user_logs_dir',
 ]
 
 APP_NAME = 'claude-jsonl-mcp'
-APP_NAME_DISPLAY = 'Claude JSONL MCP'
 
 
 def _get_platform() -> str:
@@ -184,8 +186,8 @@ def get_shared_dir() -> Path:
 
     Returns:
         Path to shared directory (not created automatically)
-        - Windows: C:\\ProgramData\\Claude JSONL MCP\\
-        - macOS: /Library/Application Support/Claude JSONL MCP/
+        - Windows: C:\\ProgramData\\claude-jsonl-mcp\\
+        - macOS: /Library/Application Support/claude-jsonl-mcp/
         - Linux: /opt/claude-jsonl-mcp/
     """
     platform = _get_platform()
@@ -193,11 +195,11 @@ def get_shared_dir() -> Path:
     if platform == 'windows':
         programdata = os.environ.get('PROGRAMDATA')
         if programdata:
-            return Path(programdata) / APP_NAME_DISPLAY
-        return Path('C:/ProgramData') / APP_NAME_DISPLAY
+            return Path(programdata) / APP_NAME
+        return Path('C:/ProgramData') / APP_NAME
 
     elif platform == 'darwin':
-        return Path('/Library/Application Support') / APP_NAME_DISPLAY
+        return Path('/Library/Application Support') / APP_NAME
 
     else:  # linux
         return Path('/opt') / APP_NAME
@@ -244,8 +246,8 @@ def get_user_dir() -> Path:
 
     Returns:
         Path to per-user directory (not created automatically)
-        - Windows: %LOCALAPPDATA%\\Claude JSONL MCP\\
-        - macOS: ~/Library/Application Support/Claude JSONL MCP/
+        - Windows: %LOCALAPPDATA%\\claude-jsonl-mcp\\
+        - macOS: ~/Library/Application Support/claude-jsonl-mcp/
         - Linux: ~/.local/share/claude-jsonl-mcp/
     """
     platform = _get_platform()
@@ -253,11 +255,11 @@ def get_user_dir() -> Path:
     if platform == 'windows':
         localappdata = os.environ.get('LOCALAPPDATA')
         if localappdata:
-            return Path(localappdata) / APP_NAME_DISPLAY
-        return Path.home() / 'AppData' / 'Local' / APP_NAME_DISPLAY
+            return Path(localappdata) / APP_NAME
+        return Path.home() / 'AppData' / 'Local' / APP_NAME
 
     elif platform == 'darwin':
-        return Path.home() / 'Library' / 'Application Support' / APP_NAME_DISPLAY
+        return Path.home() / 'Library' / 'Application Support' / APP_NAME
 
     else:  # linux
         return _get_xdg_path('XDG_DATA_HOME', '.local/share')
@@ -280,3 +282,79 @@ def get_config_file_path() -> Path:
         Path to config.json file (not created automatically)
     """
     return get_config_dir() / 'config.json'
+
+
+def _get_user_profile_path(username: str) -> Path:
+    """Get user profile path via Windows registry (works from LocalSystem).
+
+    Looks up the ProfileImagePath for the given username's SID in the
+    Windows registry ProfileList.
+
+    Args:
+        username: Windows username to look up
+
+    Returns:
+        Path to the user's profile directory (e.g., C:\\Users\\Alice)
+
+    Raises:
+        OSError: If the user cannot be found in the registry
+        ImportError: If not running on Windows
+    """
+    if sys.platform != 'win32':
+        raise ImportError("_get_user_profile_path is only available on Windows")
+
+    import winreg
+    try:
+        import win32security
+    except ImportError as e:
+        raise ImportError(
+            "pywin32 is required for user profile lookup. "
+            "Install with: pip install pywin32"
+        ) from e
+
+    sid_obj, _, _ = win32security.LookupAccountName(None, username)
+    sid_str = win32security.ConvertSidToStringSid(sid_obj)
+
+    key = winreg.OpenKey(
+        winreg.HKEY_LOCAL_MACHINE,
+        rf"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid_str}"
+    )
+    try:
+        value, _ = winreg.QueryValueEx(key, "ProfileImagePath")
+        return Path(os.path.expandvars(value))
+    finally:
+        winreg.CloseKey(key)
+
+
+def get_user_config_file_path(username: str) -> Path:
+    """Get config file path for a specific user (used by dispatcher).
+
+    On Windows, resolves the user's profile directory via registry
+    and constructs the LOCALAPPDATA-equivalent path.
+
+    Args:
+        username: Windows username whose config path to resolve
+
+    Returns:
+        Path to the user's config.json file
+        e.g., C:\\Users\\{username}\\AppData\\Local\\claude-jsonl-mcp\\config\\config.json
+    """
+    profile_path = _get_user_profile_path(username)
+    return profile_path / 'AppData' / 'Local' / APP_NAME / 'config' / 'config.json'
+
+
+def get_user_logs_dir(username: str) -> Path:
+    """Get per-user logs directory under ProgramData (for service context).
+
+    Used by the multi-user dispatcher to create per-user log directories
+    under the shared ProgramData location.
+
+    Args:
+        username: Windows username for the log subdirectory
+
+    Returns:
+        Path to per-user logs directory
+        e.g., C:\\ProgramData\\claude-jsonl-mcp\\logs\\{username}
+    """
+    programdata = os.environ.get('PROGRAMDATA', 'C:\\ProgramData')
+    return Path(programdata) / APP_NAME / 'logs' / username

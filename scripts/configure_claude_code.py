@@ -19,9 +19,8 @@ from pathlib import Path
 
 
 # Configuration constants
-APPNAME = "claude-jsonl-mcp"
+APP_NAME = "claude-jsonl-mcp"
 PACKAGE_NAME = "claude_jsonl_mcp"
-APP_NAME = "Claude JSONL MCP"
 DEFAULT_PORT = 8422
 
 
@@ -43,11 +42,11 @@ def get_default_venv_path() -> Path:
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", "")) / APP_NAME / "venv"
     elif sys.platform == "darwin":
-        return Path.home() / ".local" / "share" / APPNAME / "venv"
+        return Path.home() / ".local" / "share" / APP_NAME / "venv"
     else:
         # Linux/Unix - XDG data directory
         xdg_data = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
-        return Path(xdg_data) / APPNAME / "venv"
+        return Path(xdg_data) / APP_NAME / "venv"
 
 
 def get_venv_python(venv_path: Path) -> Path:
@@ -172,21 +171,21 @@ def add_mcp_server(port: int = DEFAULT_PORT, venv_path: Path | None = None) -> N
         config["mcpServers"] = {}
 
     # Check if already configured
-    if APPNAME in config["mcpServers"]:
-        print(f"[!] {APPNAME} is already configured in Claude Code CLI")
+    if APP_NAME in config["mcpServers"]:
+        print(f"[!] {APP_NAME} is already configured in Claude Code CLI")
         print("    Use --remove first to update the configuration")
         show_current_config()
         return
 
     # Add the MCP server config (SSE transport)
-    config["mcpServers"][APPNAME] = create_mcp_server_config(port)
+    config["mcpServers"][APP_NAME] = create_mcp_server_config(port)
 
     # Save config
     save_claude_config(config)
 
     print(f"\n[OK] {APP_NAME} configured successfully!")
     print("\nConfiguration added:")
-    print(json.dumps(config["mcpServers"][APPNAME], indent=2))
+    print(json.dumps(config["mcpServers"][APP_NAME], indent=2))
     print("\nNote: The daemon service must be running for the MCP server to be available.")
     print("Start the daemon with: claude-jsonl-mcp daemon start")
     print("\nRestart Claude Code CLI to activate the MCP server.")
@@ -196,12 +195,12 @@ def remove_mcp_server() -> None:
     """Remove the MCP server from Claude Code CLI config."""
     config = load_claude_config()
 
-    if "mcpServers" not in config or APPNAME not in config["mcpServers"]:
-        print(f"[!] {APPNAME} is not configured in Claude Code CLI")
+    if "mcpServers" not in config or APP_NAME not in config["mcpServers"]:
+        print(f"[!] {APP_NAME} is not configured in Claude Code CLI")
         return
 
     # Remove the entry
-    del config["mcpServers"][APPNAME]
+    del config["mcpServers"][APP_NAME]
 
     # Save config
     save_claude_config(config)
@@ -214,12 +213,12 @@ def show_current_config() -> None:
     """Show the current MCP server configuration."""
     config = load_claude_config()
 
-    if "mcpServers" not in config or APPNAME not in config["mcpServers"]:
-        print(f"[!] {APPNAME} is not configured in Claude Code CLI")
+    if "mcpServers" not in config or APP_NAME not in config["mcpServers"]:
+        print(f"[!] {APP_NAME} is not configured in Claude Code CLI")
         return
 
-    print(f"\nCurrent {APPNAME} configuration:")
-    print(json.dumps(config["mcpServers"][APPNAME], indent=2))
+    print(f"\nCurrent {APP_NAME} configuration:")
+    print(json.dumps(config["mcpServers"][APP_NAME], indent=2))
 
 
 def main():

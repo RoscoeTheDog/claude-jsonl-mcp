@@ -43,7 +43,7 @@ def configure_logging() -> Path:
         retention=3,
         format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {name}:{function}:{line} | {message}",
         level="DEBUG",
-        enqueue=False,  # Disable queue to avoid threading issues in service context
+        enqueue=True,  # Thread-safe async writes; queue drained on shutdown via logger.complete()
     )
 
     # Also log to stderr if not running as a service (for debugging)
@@ -145,6 +145,8 @@ class BootstrapDaemon:
             logger.info("Bootstrap daemon shutting down")
             if self.mcp_process is not None:
                 self._stop_mcp_server()
+            # Drain loguru's enqueue thread so final messages are written to disk
+            await logger.complete()
 
     def _load_settings(self) -> Settings:
         """Load settings and detect config file changes.
