@@ -1325,25 +1325,27 @@ def main():
     port = settings.daemon.port
     transport = settings.daemon.transport
 
-    logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
+    # Pre-flight port check: uvicorn catches OSError internally and does a
+    # graceful shutdown, so the error never propagates to our code. We must
+    # detect port conflicts before handing off to mcp.run().
+    import socket
+    _sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        mcp.run(
-            transport=transport,
-            host=host,
-            port=port
-        )
+        _sock.bind((host, port))
     except OSError as e:
-        # Windows EADDRINUSE is errno 10048 (WSAEADDRINUSE)
-        err_str = str(e).lower()
-        if (
-            "address already in use" in err_str
-            or "address in use" in err_str
-            or getattr(e, 'errno', 0) == 10048
-            or getattr(e, 'winerror', 0) == 10048
-        ):
-            logger.error(f"Port {port} already in use: {e}")
-            sys.exit(48)  # Conventional EADDRINUSE exit code
-        raise
+        _sock.close()
+        logger.error(f"Port {port} already in use on {host}: {e}")
+        sys.exit(48)  # Conventional EADDRINUSE exit code
+    else:
+        # Port is free - release it so mcp.run() can bind it
+        _sock.close()
+
+    logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
+    mcp.run(
+        transport=transport,
+        host=host,
+        port=port
+    )
 
 
 if __name__ == "__main__":
