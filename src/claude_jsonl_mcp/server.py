@@ -84,24 +84,15 @@ def find_session_file(session_id: str) -> Optional[Path]:
     return None
 
 
-@mcp.tool()
-def get_session_status(session_id: str) -> dict:
-    """Get quick status overview of a Claude Code session.
-
-    Parses the session JSONL file and returns key metadata including
-    activity status, message count, and last tool used.
+def _get_single_session_status(session_id: str) -> dict:
+    """Get status for a single session. Used by get_session_status for both
+    single and batch modes.
 
     Args:
         session_id: The session UUID to query
 
     Returns:
-        Dictionary containing:
-        - session_id: The session UUID
-        - status: "active" (< 30s ago), "idle" (> 30s), or "unknown"
-        - message_count: Total messages in session
-        - last_activity: Relative time string (e.g., "2s ago")
-        - last_tool: Name of last tool used, or None
-        - file_path: Path to the JSONL file
+        Dictionary with session status fields
 
     Raises:
         ValueError: If session_id not found or file cannot be parsed
@@ -165,6 +156,74 @@ def get_session_status(session_id: str) -> dict:
         "last_tool": last_tool,
         "file_path": str(file_path)
     }
+
+
+@mcp.tool()
+def get_session_status(
+    session_id: str = "",
+    session_ids: Optional[list[str]] = None,
+) -> dict:
+    """Get quick status overview of a Claude Code session.
+
+    Parses the session JSONL file and returns key metadata including
+    activity status, message count, and last tool used.
+
+    Args:
+        session_id: The session UUID to query
+        session_ids: Optional list of session UUIDs for batch querying (max 20).
+                    When provided, returns results for all sessions in one call.
+
+    Returns:
+        Single mode (session_id provided):
+            Dictionary containing:
+            - session_id: The session UUID
+            - status: "active" (< 30s ago), "idle" (> 30s), or "unknown"
+            - message_count: Total messages in session
+            - last_activity: Relative time string (e.g., "2s ago")
+            - last_tool: Name of last tool used, or None
+            - file_path: Path to the JSONL file
+
+        Batch mode (session_ids provided):
+            Dictionary containing:
+            - results: Dict keyed by session_id with per-session status dicts
+            - summary: Counts by status (active, idle, unknown, error)
+            - total: Number of sessions queried
+
+    Raises:
+        ValueError: If session_id not found or file cannot be parsed
+    """
+    # Batch mode
+    if session_ids is not None:
+        if len(session_ids) > 20:
+            raise ValueError(f"Maximum 20 session_ids allowed, got {len(session_ids)}")
+
+        results = {}
+        summary = {"active": 0, "idle": 0, "unknown": 0, "error": 0}
+
+        for sid in session_ids:
+            try:
+                result = _get_single_session_status(sid)
+                results[sid] = result
+                status = result.get("status", "unknown")
+                if status in summary:
+                    summary[status] += 1
+                else:
+                    summary["unknown"] += 1
+            except Exception as e:
+                results[sid] = {"error": str(e)}
+                summary["error"] += 1
+
+        return {
+            "results": results,
+            "summary": summary,
+            "total": len(session_ids),
+        }
+
+    # Single mode (original behavior)
+    if not session_id:
+        raise ValueError("Either session_id or session_ids must be provided")
+
+    return _get_single_session_status(session_id)
 
 
 def truncate_input(input_dict: dict, max_length: int = 200) -> str:
@@ -762,13 +821,102 @@ def check_level_5(session_file: Path) -> bool:
         return False
 
 
+def _validate_single_dispatch(
+    session_id: str,
+    level: int,
+    timeout_seconds: float,
+    poll_interval: float,
+    project_path: Optional[str] = None,
+) -> dict:
+    """Validate a single subagent dispatch. Used by validate_dispatch for both
+    single and batch modes.
+
+    Args:
+        session_id: Session UUID to validate
+        level: Target validation level (1-5)
+        timeout_seconds: Maximum wait time in seconds
+        poll_interval: Seconds between polls
+        project_path: Optional project path to narrow search
+
+    Returns:
+        Dictionary with valid, level_passed, waited_seconds, checks
+    """
+    start_time = time.time()
+    level_passed = 0
+    checks = []
+
+    level_checks = [
+        (1, "JSONL file exists", lambda f: check_level_1(f)),
+        (2, "queue-operation present", lambda f: check_level_2(f)),
+        (3, "sessionId matches", lambda f: check_level_3(f, session_id)),
+        (4, "user message delivered", lambda f: check_level_4(f)),
+        (5, "assistant message present", lambda f: check_level_5(f))
+    ]
+
+    while True:
+        elapsed = time.time() - start_time
+        if elapsed >= timeout_seconds:
+            break
+
+        session_file = get_session_file_path(session_id, project_path)
+
+        current_checks = []
+        current_level_passed = 0
+
+        for check_level, description, check_func in level_checks[:level]:
+            try:
+                if session_file is None:
+                    passed = False
+                else:
+                    passed = check_func(session_file)
+
+                current_checks.append({
+                    "level": check_level,
+                    "passed": passed,
+                    "description": description
+                })
+
+                if passed:
+                    current_level_passed = check_level
+                else:
+                    break
+            except Exception as e:
+                current_checks.append({
+                    "level": check_level,
+                    "passed": False,
+                    "description": f"{description} (error: {str(e)})"
+                })
+                break
+
+        level_passed = current_level_passed
+        checks = current_checks
+
+        if level_passed >= level:
+            break
+
+        if elapsed + poll_interval < timeout_seconds:
+            time.sleep(poll_interval)
+        else:
+            break
+
+    waited_seconds = time.time() - start_time
+
+    return {
+        "valid": level_passed >= level,
+        "level_passed": level_passed,
+        "waited_seconds": round(waited_seconds, 2),
+        "checks": checks
+    }
+
+
 @mcp.tool()
 def validate_dispatch(
-    session_id: str,
+    session_id: str = "",
     level: int = 5,
     timeout_seconds: Optional[float] = None,
     poll_interval: Optional[float] = None,
-    project_path: Optional[str] = None
+    project_path: Optional[str] = None,
+    session_ids: Optional[list[str]] = None,
 ) -> dict:
     """Validate subagent dispatch with configurable check levels.
 
@@ -789,13 +937,23 @@ def validate_dispatch(
         timeout_seconds: Maximum wait time in seconds (default: from settings.server.default_timeout_seconds)
         poll_interval: Seconds between polls (default: from settings.server.poll_interval)
         project_path: Optional project path to narrow search
+        session_ids: Optional list of session UUIDs for batch validation (max 20).
+                    When provided, validates all sessions within the shared timeout.
 
     Returns:
-        Dictionary with validation results:
-        - valid: True if target level achieved, False otherwise
-        - level_passed: Highest level successfully validated (0-5)
-        - waited_seconds: Actual time waited
-        - checks: List of check results for each level attempted
+        Single mode (session_id provided):
+            Dictionary with validation results:
+            - valid: True if target level achieved, False otherwise
+            - level_passed: Highest level successfully validated (0-5)
+            - waited_seconds: Actual time waited
+            - checks: List of check results for each level attempted
+
+        Batch mode (session_ids provided):
+            Dictionary with:
+            - results: Dict keyed by session_id with per-session validation dicts
+            - all_valid: True if all sessions reached target level
+            - waited_seconds: Total time waited
+            - total: Number of sessions validated
 
     Examples:
         >>> validate_dispatch("abc-123", level=3, timeout_seconds=10)
@@ -823,86 +981,87 @@ def validate_dispatch(
     if level < 1 or level > 5:
         raise ValueError(f"level must be between 1 and 5, got {level}")
 
-    # Track timing
-    start_time = time.time()
-    level_passed = 0
-    checks = []
+    # Batch mode
+    if session_ids is not None:
+        if len(session_ids) > 20:
+            raise ValueError(f"Maximum 20 session_ids allowed, got {len(session_ids)}")
 
-    # Define check functions for each level
-    level_checks = [
-        (1, "JSONL file exists", lambda f: check_level_1(f)),
-        (2, "queue-operation present", lambda f: check_level_2(f)),
-        (3, "sessionId matches", lambda f: check_level_3(f, session_id)),
-        (4, "user message delivered", lambda f: check_level_4(f)),
-        (5, "assistant message present", lambda f: check_level_5(f))
-    ]
+        start_time = time.time()
+        results = {}
+        # Track which sessions still need validation
+        pending = set(session_ids)
 
-    # Poll until timeout or target level achieved
-    while True:
-        elapsed = time.time() - start_time
-
-        # Check if timeout exceeded
-        if elapsed >= timeout_seconds:
-            break
-
-        # Locate session file
-        session_file = get_session_file_path(session_id, project_path)
-
-        # Run checks progressively
-        current_checks = []
-        current_level_passed = 0
-
-        for check_level, description, check_func in level_checks[:level]:
-            try:
-                if session_file is None:
-                    # File not found, only level 1 and beyond fail
-                    passed = False
-                else:
-                    passed = check_func(session_file)
-
-                current_checks.append({
-                    "level": check_level,
-                    "passed": passed,
-                    "description": description
-                })
-
-                if passed:
-                    current_level_passed = check_level
-                else:
-                    # Stop checking at first failure
-                    break
-            except Exception as e:
-                current_checks.append({
-                    "level": check_level,
-                    "passed": False,
-                    "description": f"{description} (error: {str(e)})"
-                })
+        while pending:
+            elapsed = time.time() - start_time
+            if elapsed >= timeout_seconds:
                 break
 
-        # Update level_passed and checks
-        level_passed = current_level_passed
-        checks = current_checks
+            remaining_time = timeout_seconds - elapsed
+            # Give each pending session a single poll cycle
+            per_session_timeout = min(poll_interval, remaining_time / max(len(pending), 1))
 
-        # If target level achieved, return early
-        if level_passed >= level:
-            break
+            newly_done = []
+            for sid in list(pending):
+                try:
+                    result = _validate_single_dispatch(
+                        session_id=sid,
+                        level=level,
+                        timeout_seconds=per_session_timeout,
+                        poll_interval=poll_interval,
+                        project_path=project_path,
+                    )
+                    results[sid] = result
+                    if result["valid"]:
+                        newly_done.append(sid)
+                except Exception as e:
+                    results[sid] = {"valid": False, "level_passed": 0, "error": str(e)}
+                    newly_done.append(sid)  # Don't retry errors
 
-        # Sleep before next poll (unless we've already timed out)
-        if elapsed + poll_interval < timeout_seconds:
-            time.sleep(poll_interval)
-        else:
-            # Don't sleep if we'd exceed timeout
-            break
+            for sid in newly_done:
+                pending.discard(sid)
 
-    # Calculate final wait time
-    waited_seconds = time.time() - start_time
+            if pending:
+                # Sleep before next cycle if time remains
+                elapsed = time.time() - start_time
+                if elapsed + poll_interval < timeout_seconds:
+                    time.sleep(poll_interval)
+                else:
+                    # Final check for remaining sessions
+                    for sid in list(pending):
+                        try:
+                            result = _validate_single_dispatch(
+                                session_id=sid,
+                                level=level,
+                                timeout_seconds=0,
+                                poll_interval=poll_interval,
+                                project_path=project_path,
+                            )
+                            results[sid] = result
+                        except Exception as e:
+                            results[sid] = {"valid": False, "level_passed": 0, "error": str(e)}
+                    break
 
-    return {
-        "valid": level_passed >= level,
-        "level_passed": level_passed,
-        "waited_seconds": round(waited_seconds, 2),
-        "checks": checks
-    }
+        waited_seconds = time.time() - start_time
+        all_valid = all(r.get("valid", False) for r in results.values())
+
+        return {
+            "results": results,
+            "all_valid": all_valid,
+            "waited_seconds": round(waited_seconds, 2),
+            "total": len(session_ids),
+        }
+
+    # Single mode (original behavior)
+    if not session_id:
+        raise ValueError("Either session_id or session_ids must be provided")
+
+    return _validate_single_dispatch(
+        session_id=session_id,
+        level=level,
+        timeout_seconds=timeout_seconds,
+        poll_interval=poll_interval,
+        project_path=project_path,
+    )
 
 
 @mcp.tool()
@@ -1086,23 +1245,16 @@ def search_session(
     }
 
 
-@mcp.tool()
-def get_session_summary(
-    session_id: str,
-    project_path: Optional[str] = None,
-) -> dict:
-    """Return a structured overview of an entire session in one call.
-
-    Provides aggregated metadata including message counts, tools used,
-    files read/modified, errors, and user prompts.
+def _get_single_session_summary(session_id: str, project_path: Optional[str] = None) -> dict:
+    """Get summary for a single session. Used by get_session_summary for both
+    single and batch modes.
 
     Args:
         session_id: Session UUID to summarize
         project_path: Optional project path to locate session file
 
     Returns:
-        Dictionary with duration, message_counts, user_prompts, tools_used,
-        files_modified, files_read, and errors
+        Dictionary with session summary
 
     Raises:
         ValueError: If session_id not found
@@ -1242,6 +1394,60 @@ def get_session_summary(
 
 
 @mcp.tool()
+def get_session_summary(
+    session_id: str = "",
+    project_path: Optional[str] = None,
+    session_ids: Optional[list[str]] = None,
+) -> dict:
+    """Return a structured overview of an entire session in one call.
+
+    Provides aggregated metadata including message counts, tools used,
+    files read/modified, errors, and user prompts.
+
+    Args:
+        session_id: Session UUID to summarize
+        project_path: Optional project path to locate session file
+        session_ids: Optional list of session UUIDs for batch querying (max 20).
+                    When provided, returns summaries for all sessions in one call.
+
+    Returns:
+        Single mode (session_id provided):
+            Dictionary with duration, message_counts, user_prompts, tools_used,
+            files_modified, files_read, and errors
+
+        Batch mode (session_ids provided):
+            Dictionary with:
+            - results: Dict keyed by session_id with per-session summary dicts
+            - total: Number of sessions queried
+
+    Raises:
+        ValueError: If session_id not found
+    """
+    # Batch mode
+    if session_ids is not None:
+        if len(session_ids) > 20:
+            raise ValueError(f"Maximum 20 session_ids allowed, got {len(session_ids)}")
+
+        results = {}
+        for sid in session_ids:
+            try:
+                results[sid] = _get_single_session_summary(sid, project_path=project_path)
+            except Exception as e:
+                results[sid] = {"error": str(e)}
+
+        return {
+            "results": results,
+            "total": len(session_ids),
+        }
+
+    # Single mode
+    if not session_id:
+        raise ValueError("Either session_id or session_ids must be provided")
+
+    return _get_single_session_summary(session_id, project_path=project_path)
+
+
+@mcp.tool()
 def get_user_prompts(
     session_id: str,
     project_path: Optional[str] = None,
@@ -1298,14 +1504,18 @@ def main():
 
     The server exposes 9 MCP tools:
     - query_session: Query messages from session files
-    - get_session_status: Get quick status overview
+    - get_session_status: Get quick status overview (batch: session_ids param)
     - wait_for_activity_tool: Wait for new session activity
     - get_last_tool_call: Get last tool call and result
-    - validate_dispatch: Validate subagent dispatch
+    - validate_dispatch: Validate subagent dispatch (batch: session_ids param)
     - list_sessions: List recent sessions
     - search_session: Search message content by substring or regex
-    - get_session_summary: Get structured session overview
+    - get_session_summary: Get structured session overview (batch: session_ids param)
     - get_user_prompts: Get user messages in order
+
+    Batch support: get_session_status, validate_dispatch, and get_session_summary
+    accept an optional session_ids parameter (list[str], max 20) to query multiple
+    sessions in a single MCP call, reducing N round-trips to 1.
 
     Configuration:
         Host, port and transport are loaded from config.json:
