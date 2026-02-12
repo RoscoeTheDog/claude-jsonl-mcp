@@ -21,7 +21,10 @@ Dependencies:
 
 import asyncio
 import os
+import socket
+import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Optional
@@ -65,6 +68,9 @@ SYSTEM_ACCOUNTS = frozenset({
 # Default poll interval for worker health checks (seconds)
 DEFAULT_POLL_INTERVAL = 5
 
+# Grace period after worker start before checking port connectivity (seconds)
+STARTUP_GRACE_SECONDS = 15
+
 
 @dataclass
 class UserWorker:
@@ -90,6 +96,7 @@ class UserWorker:
     process_handle: Optional[int] = None
     process_id: Optional[int] = None
     stderr_file: Optional[IO[str]] = None
+    started_at: Optional[float] = None
 
 
 class MultiUserDispatcher:
@@ -316,6 +323,27 @@ class MultiUserDispatcher:
             logger.info(f"Daemon disabled for {worker.username}, skipping")
             return
 
+        host = settings.daemon.host
+        port = settings.daemon.port
+
+        # Pre-check: ensure the port is available before spawning worker
+        available, owning_pid = self._check_port_available(host, port)
+        if not available:
+            logger.warning(
+                f"Port {port} is occupied by PID {owning_pid} before starting "
+                f"worker for {worker.username}"
+            )
+            # Kill the orphan (but not our own worker if somehow still tracked)
+            self._kill_port_owner(port, exclude_pid=worker.process_id)
+            # Re-check after kill
+            available, _ = self._check_port_available(host, port)
+            if not available:
+                logger.error(
+                    f"Port {port} still occupied after kill attempt, "
+                    f"cannot start worker for {worker.username}"
+                )
+                return
+
         # Find Python executable
         python_exe = self._get_python_executable()
         cmd = f'"{python_exe}" -m claude_jsonl_mcp.server'
@@ -357,6 +385,7 @@ class MultiUserDispatcher:
 
             worker.process_handle = hProcess
             worker.process_id = dwPid
+            worker.started_at = time.time()
 
             logger.info(f"Started MCP server for {worker.username} "
                         f"(PID {dwPid}, stderr -> {stderr_log})")
@@ -417,7 +446,7 @@ class MultiUserDispatcher:
         """Check worker health, reload configs, restart crashed processes.
 
         This is called periodically from the main loop. It checks each
-        worker's process status and config file for changes.
+        worker's process status, port connectivity, and config file for changes.
         """
         for username, worker in list(self.workers.items()):
             # Check if process is still alive
@@ -455,6 +484,37 @@ class MultiUserDispatcher:
 
                     self._start_worker(worker)
 
+                else:
+                    # Process is alive - verify port is actually listening
+                    # Skip check during startup grace period
+                    if (
+                        worker.started_at is not None
+                        and (time.time() - worker.started_at) > STARTUP_GRACE_SECONDS
+                    ):
+                        settings = Settings.from_file(worker.config_path)
+                        host = settings.daemon.host
+                        port = settings.daemon.port
+
+                        if not self._is_port_listening(host, port):
+                            logger.warning(
+                                f"Worker for {username} (PID {worker.process_id}) "
+                                f"is alive but port {port} not listening, restarting"
+                            )
+                            self._stop_worker(worker)
+
+                            # Re-acquire user token if needed
+                            if not worker.user_token and worker.session_ids:
+                                try:
+                                    sid = next(iter(worker.session_ids))
+                                    worker.user_token = win32ts.WTSQueryUserToken(sid)
+                                except Exception as e:
+                                    logger.error(
+                                        f"Cannot re-acquire token for {username}: {e}"
+                                    )
+                                    continue
+
+                            self._start_worker(worker)
+
             # Check config changes
             self._check_config_reload(worker)
 
@@ -488,6 +548,111 @@ class MultiUserDispatcher:
                 self._stop_worker(worker)
                 worker.user_token = token
                 self._start_worker(worker)
+
+    def _check_port_available(self, host: str, port: int) -> tuple[bool, Optional[int]]:
+        """Check if port is available for binding.
+
+        Attempts a TCP connect to host:port. If something responds,
+        the port is already in use.
+
+        Args:
+            host: Host address to check
+            port: Port number to check
+
+        Returns:
+            Tuple of (available, owning_pid_or_None)
+        """
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            result = sock.connect_ex((host, port))
+            if result == 0:
+                # Port is in use - someone is listening
+                pid = self._find_port_owner(port)
+                return False, pid
+            return True, None
+        finally:
+            sock.close()
+
+    def _is_port_listening(self, host: str, port: int) -> bool:
+        """Quick TCP check to see if a port is accepting connections.
+
+        Args:
+            host: Host address to check
+            port: Port number to check
+
+        Returns:
+            True if something is listening on the port
+        """
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            result = sock.connect_ex((host, port))
+            return result == 0
+        finally:
+            sock.close()
+
+    def _find_port_owner(self, port: int) -> Optional[int]:
+        """Find the PID of the process owning a TCP port.
+
+        Uses PowerShell Get-NetTCPConnection to find the owning process.
+
+        Args:
+            port: Port number to look up
+
+        Returns:
+            PID of the owning process, or None if not found
+        """
+        try:
+            cmd = (
+                f'powershell -NoProfile -Command "'
+                f"(Get-NetTCPConnection -LocalPort {port} "
+                f"-State Listen -ErrorAction SilentlyContinue | "
+                f'Select-Object -First 1).OwningProcess"'
+            )
+            result = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=5, shell=True
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return int(result.stdout.strip())
+        except (subprocess.TimeoutExpired, ValueError, OSError) as e:
+            logger.debug(f"Failed to find port owner for {port}: {e}")
+        return None
+
+    def _kill_port_owner(self, port: int, exclude_pid: Optional[int] = None) -> bool:
+        """Kill the process owning a TCP port.
+
+        Finds the process listening on the port and terminates it,
+        unless it matches exclude_pid (e.g., our own worker).
+
+        Args:
+            port: Port number whose owner should be killed
+            exclude_pid: PID to skip (don't kill our own worker)
+
+        Returns:
+            True if a process was killed, False otherwise
+        """
+        pid = self._find_port_owner(port)
+        if pid is None:
+            logger.debug(f"No process found listening on port {port}")
+            return False
+
+        if exclude_pid is not None and pid == exclude_pid:
+            logger.debug(f"Port {port} owner PID {pid} is our worker, skipping kill")
+            return False
+
+        logger.warning(f"Killing orphan process PID {pid} occupying port {port}")
+        try:
+            subprocess.run(
+                f'taskkill /F /PID {pid}',
+                capture_output=True, text=True, timeout=10, shell=True
+            )
+            # Brief wait for the port to be released
+            time.sleep(1)
+            return True
+        except (subprocess.TimeoutExpired, OSError) as e:
+            logger.error(f"Failed to kill PID {pid}: {e}")
+            return False
 
     def _get_python_executable(self) -> str:
         """Get the correct Python executable path.

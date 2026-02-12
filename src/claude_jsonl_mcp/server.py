@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sys
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -1325,11 +1326,24 @@ def main():
     transport = settings.daemon.transport
 
     logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
-    mcp.run(
-        transport=transport,
-        host=host,
-        port=port
-    )
+    try:
+        mcp.run(
+            transport=transport,
+            host=host,
+            port=port
+        )
+    except OSError as e:
+        # Windows EADDRINUSE is errno 10048 (WSAEADDRINUSE)
+        err_str = str(e).lower()
+        if (
+            "address already in use" in err_str
+            or "address in use" in err_str
+            or getattr(e, 'errno', 0) == 10048
+            or getattr(e, 'winerror', 0) == 10048
+        ):
+            logger.error(f"Port {port} already in use: {e}")
+            sys.exit(48)  # Conventional EADDRINUSE exit code
+        raise
 
 
 if __name__ == "__main__":
