@@ -307,6 +307,9 @@ class TestPollWorkers:
         monkeypatch.setattr(win32api, 'CloseHandle', lambda h: None)
         monkeypatch.setattr(win32ts, 'WTSQueryUserToken', lambda sid: 42)
 
+        # Mock port check so it doesn't hit the real network
+        monkeypatch.setattr(dispatcher, '_wait_for_port_release', lambda h, p: True)
+
         started = []
         monkeypatch.setattr(dispatcher, '_start_worker', lambda w: started.append(w.username))
 
