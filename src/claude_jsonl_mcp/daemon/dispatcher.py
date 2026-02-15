@@ -40,6 +40,7 @@ if sys.platform != 'win32':
 try:
     import win32api
     import win32con
+    import win32file  # Used in _stop_worker for handle cleanup
     import win32process
     import win32profile
     import win32ts
@@ -56,7 +57,6 @@ from ..paths import (
     APP_NAME,
     _get_user_profile_path,
     get_user_config_file_path,
-    get_user_logs_dir,
 )
 
 # Service/system accounts to skip
@@ -69,7 +69,19 @@ SYSTEM_ACCOUNTS = frozenset({
 DEFAULT_POLL_INTERVAL = 5
 
 # Grace period after worker start before checking port connectivity (seconds)
-STARTUP_GRACE_SECONDS = 15
+STARTUP_GRACE_SECONDS = 60
+
+# Circuit breaker: stop restarting after this many consecutive failures
+MAX_CONSECUTIVE_FAILURES = 10
+
+# Exponential backoff: base delay in seconds (5, 10, 20, 40, 80, 160... capped)
+BACKOFF_BASE_SECONDS = 5
+
+# Maximum delay between restart attempts (5 minutes)
+BACKOFF_MAX_SECONDS = 300
+
+# Seconds to wait for port release after stopping a worker
+PORT_RELEASE_WAIT_SECONDS = 5
 
 
 @dataclass
@@ -85,7 +97,8 @@ class UserWorker:
         profile_path: Path to user's profile directory
         process_handle: Win32 process handle from CreateProcessAsUser
         process_id: PID of the worker process
-        stderr_file: Open file handle for worker stderr log
+        stderr_file: Legacy Python file handle for worker stderr log
+        stderr_handle: Win32 inheritable handle for stderr redirection
     """
     username: str
     session_ids: set[int] = field(default_factory=set)
@@ -96,7 +109,10 @@ class UserWorker:
     process_handle: Optional[int] = None
     process_id: Optional[int] = None
     stderr_file: Optional[IO[str]] = None
+    stderr_handle: Optional[int] = None  # Win32 inheritable handle for stderr
     started_at: Optional[float] = None
+    consecutive_failures: int = 0
+    next_restart_at: float = 0
 
 
 class MultiUserDispatcher:
@@ -346,27 +362,19 @@ class MultiUserDispatcher:
 
         # Find Python executable
         python_exe = self._get_python_executable()
-        cmd = f'"{python_exe}" -m claude_jsonl_mcp.server'
-
-        # Set up per-user log directory
-        user_log_dir = get_user_logs_dir(worker.username)
-        user_log_dir.mkdir(parents=True, exist_ok=True)
-
-        stderr_log = user_log_dir / 'mcp_server_stderr.log'
+        cmd = f'"{python_exe}" -c "from claude_jsonl_mcp.server import main; main()"'
 
         try:
             # Create environment block for user
             env = win32profile.CreateEnvironmentBlock(worker.user_token, False)
 
-            # Prepare startup info
+            # Prepare startup info (no stdio redirection -- server uses
+            # file-based loguru logging via mcp_server.log instead)
             startup_info = win32process.STARTUPINFO()
             startup_info.dwFlags = win32con.STARTF_USESHOWWINDOW
             startup_info.wShowWindow = win32con.SW_HIDE
 
-            # Open stderr log file for the worker
-            worker.stderr_file = open(stderr_log, 'w', encoding='utf-8')
-
-            # CreateProcessAsUser
+            # CreateProcessAsUser (bInheritHandles=False for security)
             hProcess, hThread, dwPid, _dwTid = win32process.CreateProcessAsUser(
                 worker.user_token,      # hToken
                 python_exe,             # lpApplicationName
@@ -387,19 +395,12 @@ class MultiUserDispatcher:
             worker.process_id = dwPid
             worker.started_at = time.time()
 
-            logger.info(f"Started MCP server for {worker.username} "
-                        f"(PID {dwPid}, stderr -> {stderr_log})")
+            logger.info(f"Started MCP server for {worker.username} (PID {dwPid})")
 
         except Exception as e:
             logger.error(f"Failed to start worker for {worker.username}: {e}")
             worker.process_handle = None
             worker.process_id = None
-            if worker.stderr_file:
-                try:
-                    worker.stderr_file.close()
-                except Exception:
-                    pass
-                worker.stderr_file = None
 
     def _stop_worker(self, worker: UserWorker) -> None:
         """Terminate user's MCP server process and close handles.
@@ -428,6 +429,13 @@ class MultiUserDispatcher:
                 pass
             worker.user_token = None
 
+        if worker.stderr_handle:
+            try:
+                win32file.CloseHandle(worker.stderr_handle)
+            except Exception:
+                pass
+            worker.stderr_handle = None
+
         if worker.stderr_file:
             try:
                 worker.stderr_file.close()
@@ -447,15 +455,28 @@ class MultiUserDispatcher:
 
         This is called periodically from the main loop. It checks each
         worker's process status, port connectivity, and config file for changes.
+
+        Circuit breaker: After MAX_CONSECUTIVE_FAILURES restarts without
+        recovery, stops attempting restarts. Exponential backoff delays
+        restarts to allow port TIME_WAIT cleanup and avoid rapid cycling.
         """
+        now = time.time()
+
         for username, worker in list(self.workers.items()):
+            needs_restart = False
+            restart_reason = ""
+
             # Check if process is still alive
-            if worker.process_handle:
+            if not worker.process_handle:
+                # No process running - needs restart (e.g., after previous
+                # stop during backoff, or after failed start)
+                needs_restart = True
+                restart_reason = "no process running"
+            elif worker.process_handle:
                 exit_code = win32process.GetExitCodeProcess(worker.process_handle)
                 if exit_code != 259:  # STILL_ACTIVE = 259
-                    logger.warning(
-                        f"Worker for {username} exited (code {exit_code}), restarting"
-                    )
+                    restart_reason = f"exited (code {exit_code})"
+                    needs_restart = True
                     # Close the old handle
                     try:
                         win32api.CloseHandle(worker.process_handle)
@@ -471,49 +492,94 @@ class MultiUserDispatcher:
                             pass
                         worker.stderr_file = None
 
-                    # Re-acquire user token if needed
-                    if not worker.user_token and worker.session_ids:
-                        try:
-                            sid = next(iter(worker.session_ids))
-                            worker.user_token = win32ts.WTSQueryUserToken(sid)
-                        except Exception as e:
-                            logger.error(
-                                f"Cannot re-acquire token for {username}: {e}"
-                            )
-                            continue
-
-                    self._start_worker(worker)
-
                 else:
                     # Process is alive - verify port is actually listening
                     # Skip check during startup grace period
                     if (
                         worker.started_at is not None
-                        and (time.time() - worker.started_at) > STARTUP_GRACE_SECONDS
+                        and (now - worker.started_at) > STARTUP_GRACE_SECONDS
                     ):
                         settings = Settings.from_file(worker.config_path)
                         host = settings.daemon.host
                         port = settings.daemon.port
 
                         if not self._is_port_listening(host, port):
-                            logger.warning(
-                                f"Worker for {username} (PID {worker.process_id}) "
-                                f"is alive but port {port} not listening, restarting"
+                            restart_reason = (
+                                f"alive (PID {worker.process_id}) "
+                                f"but port {port} not listening"
                             )
+                            needs_restart = True
                             self._stop_worker(worker)
+                        else:
+                            # Port is healthy - reset circuit breaker
+                            if worker.consecutive_failures > 0:
+                                logger.info(
+                                    f"Worker for {username} recovered after "
+                                    f"{worker.consecutive_failures} failures"
+                                )
+                                worker.consecutive_failures = 0
+                                worker.next_restart_at = 0
 
-                            # Re-acquire user token if needed
-                            if not worker.user_token and worker.session_ids:
-                                try:
-                                    sid = next(iter(worker.session_ids))
-                                    worker.user_token = win32ts.WTSQueryUserToken(sid)
-                                except Exception as e:
-                                    logger.error(
-                                        f"Cannot re-acquire token for {username}: {e}"
-                                    )
-                                    continue
+            if needs_restart:
+                # Circuit breaker check
+                if worker.consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                    logger.error(
+                        f"Circuit breaker OPEN for {username}: "
+                        f"{worker.consecutive_failures} consecutive failures, "
+                        f"not restarting (reason: {restart_reason})"
+                    )
+                    continue
 
-                            self._start_worker(worker)
+                # Backoff check
+                if now < worker.next_restart_at:
+                    wait_remaining = worker.next_restart_at - now
+                    logger.debug(
+                        f"Backoff active for {username}: "
+                        f"{wait_remaining:.0f}s remaining"
+                    )
+                    continue
+
+                logger.warning(
+                    f"Worker for {username} {restart_reason}, "
+                    f"restarting (failure #{worker.consecutive_failures + 1})"
+                )
+
+                # Increment failure count and calculate next backoff
+                worker.consecutive_failures += 1
+                backoff = min(
+                    BACKOFF_BASE_SECONDS * (2 ** (worker.consecutive_failures - 1)),
+                    BACKOFF_MAX_SECONDS,
+                )
+                worker.next_restart_at = now + backoff
+                logger.info(
+                    f"Backoff for {username}: {backoff:.0f}s "
+                    f"(attempt {worker.consecutive_failures}/{MAX_CONSECUTIVE_FAILURES})"
+                )
+
+                # Wait for port to be released before restarting
+                settings = Settings.from_file(worker.config_path)
+                host = settings.daemon.host
+                port = settings.daemon.port
+                if not self._wait_for_port_release(host, port):
+                    logger.warning(
+                        f"Port {port} still occupied after "
+                        f"{PORT_RELEASE_WAIT_SECONDS}s, deferring restart "
+                        f"for {username}"
+                    )
+                    continue
+
+                # Re-acquire user token if needed
+                if not worker.user_token and worker.session_ids:
+                    try:
+                        sid = next(iter(worker.session_ids))
+                        worker.user_token = win32ts.WTSQueryUserToken(sid)
+                    except Exception as e:
+                        logger.error(
+                            f"Cannot re-acquire token for {username}: {e}"
+                        )
+                        continue
+
+                self._start_worker(worker)
 
             # Check config changes
             self._check_config_reload(worker)
@@ -591,6 +657,27 @@ class MultiUserDispatcher:
             return result == 0
         finally:
             sock.close()
+
+    def _wait_for_port_release(self, host: str, port: int) -> bool:
+        """Wait for a port to become available after stopping a worker.
+
+        Polls every 0.5s up to PORT_RELEASE_WAIT_SECONDS for the port to
+        stop accepting connections (TIME_WAIT cleanup).
+
+        Args:
+            host: Host address to check
+            port: Port number to check
+
+        Returns:
+            True if port became available, False if still occupied
+        """
+        deadline = time.time() + PORT_RELEASE_WAIT_SECONDS
+        while time.time() < deadline:
+            available, _ = self._check_port_available(host, port)
+            if available:
+                return True
+            time.sleep(0.5)
+        return False
 
     def _find_port_owner(self, port: int) -> Optional[int]:
         """Find the PID of the process owning a TCP port.

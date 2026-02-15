@@ -43,9 +43,26 @@ class ServerConfig(BaseModel):
     Attributes:
         default_timeout_seconds: Default timeout for server operations
         poll_interval: How often to poll for updates in seconds
+        idle_threshold_seconds: Seconds after which a completed turn is idle
     """
     default_timeout_seconds: float = 30.0
     poll_interval: float = 0.5
+    idle_threshold_seconds: float = 120.0
+
+
+class OtelConfig(BaseModel):
+    """Configuration for OpenTelemetry receiver.
+
+    Attributes:
+        enabled: Whether the OTel receiver should run
+        receiver_host: Host to bind the gRPC receiver to
+        receiver_port: Port to bind the gRPC receiver to (default: 4317 - standard OTLP)
+        protocol: Protocol type (currently only 'grpc' is supported)
+    """
+    enabled: bool = False
+    receiver_host: str = '127.0.0.1'
+    receiver_port: int = 4317
+    protocol: str = 'grpc'
 
 
 class Settings(BaseSettings):
@@ -71,6 +88,7 @@ class Settings(BaseSettings):
 
     daemon: DaemonConfig = Field(default_factory=DaemonConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
+    otel: OtelConfig = Field(default_factory=OtelConfig)
 
     @model_validator(mode='before')
     @classmethod

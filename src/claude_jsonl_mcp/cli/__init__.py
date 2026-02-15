@@ -49,5 +49,11 @@ try:
 except ImportError:
     pass
 
+try:
+    from .hooks import app as hooks_app
+    app.add_typer(hooks_app, name="hooks")
+except ImportError:
+    pass
+
 
 __all__ = ["app"]

@@ -226,6 +226,26 @@ def get_message_content(data: dict):
     return []
 
 
+def has_matching_result(tool_id: str, messages: list[ParsedMessage]) -> bool:
+    """Check if a tool_use has a matching tool_result in the message list.
+
+    Args:
+        tool_id: The tool_use id to search for
+        messages: List of ParsedMessage objects to search through
+
+    Returns:
+        True if a matching tool_result is found, False otherwise
+
+    Note:
+        For TOOL_RESULT messages, ParsedMessage.tool_id stores the
+        'tool_use_id' field from the tool_result content block.
+    """
+    for msg in messages:
+        if msg.type == MessageType.TOOL_RESULT and msg.tool_id == tool_id:
+            return True
+    return False
+
+
 def detect_message_type(data: dict) -> MessageType:
     """Detect the type of message from its JSON structure.
 

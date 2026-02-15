@@ -6,6 +6,7 @@ import re
 import sys
 import time
 from collections import Counter
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -13,7 +14,9 @@ from typing import Optional
 from fastmcp import FastMCP
 from loguru import logger
 
+from .activity_tracker import SessionActivityTracker, SessionState
 from .config import Settings
+from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
 from .session_reader import MessageType, decode_project_path, get_message_content, parse_jsonl_file, encode_project_path
 from .session_monitor import wait_for_activity
 
@@ -21,8 +24,56 @@ from .session_monitor import wait_for_activity
 # Initialize settings singleton
 settings = Settings()
 
+# Module-level OtelReceiver reference for passing to activity tracker
+_otel_receiver: Optional["OtelReceiver"] = None
 
-mcp = FastMCP("claude-jsonl-mcp")
+
+@asynccontextmanager
+async def lifespan(app):
+    """FastMCP lifespan context manager for OTel receiver lifecycle.
+
+    Starts the OtelReceiver on server startup if enabled, stops it on shutdown.
+    """
+    global _otel_receiver
+    receiver = None
+
+    # Startup: start OTel receiver if enabled
+    if settings.otel.enabled:
+        if not GRPC_AVAILABLE:
+            logger.warning(
+                "OTel receiver enabled in config but dependencies not installed. "
+                "Install with: pip install -e '.[otel]'"
+            )
+        else:
+            try:
+                receiver = OtelReceiver(
+                    host=settings.otel.receiver_host,
+                    port=settings.otel.receiver_port,
+                )
+                await receiver.start()
+                _otel_receiver = receiver
+                logger.info(
+                    f"OTel receiver started on {settings.otel.receiver_host}:{settings.otel.receiver_port}"
+                )
+            except Exception as e:
+                logger.error(f"Failed to start OTel receiver: {e}", exc_info=True)
+                receiver = None
+                _otel_receiver = None
+
+    # Yield control with receiver reference
+    yield {"otel_receiver": receiver}
+
+    # Shutdown: stop OTel receiver if running
+    if receiver is not None:
+        try:
+            await receiver.stop()
+            _otel_receiver = None
+            logger.info("OTel receiver stopped")
+        except Exception as e:
+            logger.error(f"Error stopping OTel receiver: {e}", exc_info=True)
+
+
+mcp = FastMCP("claude-jsonl-mcp", lifespan=lifespan)
 
 
 def format_relative_time(dt: datetime) -> str:
@@ -139,22 +190,54 @@ def _get_single_session_status(session_id: str) -> dict:
             last_tool = msg.tool_name
             break
 
-    # Determine status based on activity recency
-    now = datetime.now(timezone.utc)
-    time_since_activity = (now - last_activity_time).total_seconds()
+    # Use activity tracker to resolve session status (with OTel integration)
+    tracker = SessionActivityTracker(
+        settings.server.idle_threshold_seconds,
+        otel_receiver=_otel_receiver,
+    )
+    state = tracker.resolve(session_id, messages)
 
-    if time_since_activity < 30:
-        status = "active"
+    # Compute seconds since activity for liveness block
+    now = datetime.now(timezone.utc)
+    if state.last_jsonl_ts is not None:
+        seconds_since_activity = (now - state.last_jsonl_ts).total_seconds()
     else:
-        status = "idle"
+        seconds_since_activity = None
+
+    # Generate human-readable status detail
+    if state.status == 'tool_running':
+        status_detail = f"Tool execution in progress ({len(state.pending_tool_ids)} pending)"
+    elif state.status == 'streaming':
+        status_detail = "API streaming response"
+    elif state.status == 'retrying':
+        status_detail = f"API retrying (attempt {state.otel_retry_count or 'unknown'})"
+    elif state.status == 'thinking':
+        status_detail = "Processing user input or tool result"
+    elif state.status == 'active':
+        status_detail = f"Session active, last activity {last_activity}"
+    elif state.status == 'idle':
+        status_detail = f"Session idle, last activity {last_activity}"
+    else:  # unknown
+        status_detail = "No meaningful messages found"
 
     return {
         "session_id": session_id,
-        "status": status,
+        "status": state.status,
         "message_count": message_count,
         "last_activity": last_activity,
         "last_tool": last_tool,
-        "file_path": str(file_path)
+        "file_path": str(file_path),
+        "liveness": {
+            "layer1_status": state.layer1_status,
+            "layer3_status": state.layer3_status,
+            "pending_tool_ids": state.pending_tool_ids,
+            "idle_threshold_seconds": settings.server.idle_threshold_seconds,
+            "seconds_since_activity": seconds_since_activity,
+            "otel_ttft_ms": state.otel_ttft_ms,
+            "otel_retry_count": state.otel_retry_count,
+            "otel_api_in_flight": state.otel_api_in_flight,
+        },
+        "status_detail": status_detail,
     }
 
 
@@ -166,7 +249,8 @@ def get_session_status(
     """Get quick status overview of a Claude Code session.
 
     Parses the session JSONL file and returns key metadata including
-    activity status, message count, and last tool used.
+    activity status, message count, and last tool used. Uses message-type
+    heuristics to determine session state.
 
     Args:
         session_id: The session UUID to query
@@ -177,16 +261,19 @@ def get_session_status(
         Single mode (session_id provided):
             Dictionary containing:
             - session_id: The session UUID
-            - status: "active" (< 30s ago), "idle" (> 30s), or "unknown"
+            - status: One of "active", "idle", "thinking", "tool_running", "unknown"
             - message_count: Total messages in session
             - last_activity: Relative time string (e.g., "2s ago")
             - last_tool: Name of last tool used, or None
             - file_path: Path to the JSONL file
+            - liveness: Activity detection metadata with layer1_status, pending_tool_ids,
+                       idle_threshold_seconds, seconds_since_activity
+            - status_detail: Human-readable status description
 
         Batch mode (session_ids provided):
             Dictionary containing:
             - results: Dict keyed by session_id with per-session status dicts
-            - summary: Counts by status (active, idle, unknown, error)
+            - summary: Counts by status (active, idle, thinking, tool_running, unknown, error)
             - total: Number of sessions queried
 
     Raises:
@@ -198,7 +285,7 @@ def get_session_status(
             raise ValueError(f"Maximum 20 session_ids allowed, got {len(session_ids)}")
 
         results = {}
-        summary = {"active": 0, "idle": 0, "unknown": 0, "error": 0}
+        summary = {"active": 0, "idle": 0, "unknown": 0, "thinking": 0, "tool_running": 0, "streaming": 0, "retrying": 0, "error": 0}
 
         for sid in session_ids:
             try:
@@ -1528,12 +1615,27 @@ def main():
         $ python -m claude_jsonl_mcp
     """
     from .config import Settings
+    from .paths import get_logs_dir
 
     # Load settings
     settings = Settings()
     host = settings.daemon.host
     port = settings.daemon.port
     transport = settings.daemon.transport
+
+    # Configure file-based logging so output is captured even when
+    # stderr is not visible (e.g., running as a Windows service worker).
+    logs_dir = get_logs_dir()
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    logger.add(
+        logs_dir / "mcp_server.log",
+        rotation="10 MB",
+        retention=3,
+        format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {name}:{function}:{line} | {message}",
+        level="DEBUG",
+        enqueue=True,
+    )
+    logger.info(f"Server file logging configured: {logs_dir / 'mcp_server.log'}")
 
     # Pre-flight port check: uvicorn catches OSError internally and does a
     # graceful shutdown, so the error never propagates to our code. We must
