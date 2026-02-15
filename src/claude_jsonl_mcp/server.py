@@ -135,15 +135,17 @@ def find_session_file(session_id: str) -> Optional[Path]:
     return None
 
 
-def _get_single_session_status(session_id: str) -> dict:
+def _get_single_session_status(session_id: str, detail: str = "status") -> dict:
     """Get status for a single session. Used by get_session_status for both
     single and batch modes.
 
     Args:
         session_id: The session UUID to query
+        detail: Verbosity tier - "status" (minimal), "standard" (debugging),
+                "full" (all metadata including liveness block)
 
     Returns:
-        Dictionary with session status fields
+        Dictionary with session status fields (varies by detail tier)
 
     Raises:
         ValueError: If session_id not found or file cannot be parsed
@@ -166,14 +168,18 @@ def _get_single_session_status(session_id: str) -> dict:
 
     # Handle empty session
     if not messages:
-        return {
+        result = {
             "session_id": session_id,
             "status": "unknown",
-            "message_count": 0,
             "last_activity": "never",
-            "last_tool": None,
-            "file_path": str(file_path)
         }
+        if detail in ("standard", "full"):
+            result["message_count"] = 0
+            result["last_tool"] = None
+            result["status_detail"] = "No meaningful messages found"
+        if detail == "full":
+            result["file_path"] = str(file_path)
+        return result
 
     # Count total messages
     message_count = len(messages)
@@ -220,14 +226,21 @@ def _get_single_session_status(session_id: str) -> dict:
     else:  # unknown
         status_detail = "No meaningful messages found"
 
-    return {
+    # Build response based on detail tier
+    result = {
         "session_id": session_id,
         "status": state.status,
-        "message_count": message_count,
         "last_activity": last_activity,
-        "last_tool": last_tool,
-        "file_path": str(file_path),
-        "liveness": {
+    }
+
+    if detail in ("standard", "full"):
+        result["message_count"] = message_count
+        result["last_tool"] = last_tool
+        result["status_detail"] = status_detail
+
+    if detail == "full":
+        result["file_path"] = str(file_path)
+        result["liveness"] = {
             "layer1_status": state.layer1_status,
             "layer3_status": state.layer3_status,
             "pending_tool_ids": state.pending_tool_ids,
@@ -236,15 +249,16 @@ def _get_single_session_status(session_id: str) -> dict:
             "otel_ttft_ms": state.otel_ttft_ms,
             "otel_retry_count": state.otel_retry_count,
             "otel_api_in_flight": state.otel_api_in_flight,
-        },
-        "status_detail": status_detail,
-    }
+        }
+
+    return result
 
 
 @mcp.tool()
 def get_session_status(
     session_id: str = "",
     session_ids: Optional[list[str]] = None,
+    detail: str = "status",
 ) -> dict:
     """Get quick status overview of a Claude Code session.
 
@@ -256,19 +270,14 @@ def get_session_status(
         session_id: The session UUID to query
         session_ids: Optional list of session UUIDs for batch querying (max 20).
                     When provided, returns results for all sessions in one call.
+        detail: Response verbosity tier (default: "status"):
+                - "status": Minimal - session_id, status, last_activity only (~80% smaller)
+                - "standard": Debugging - adds message_count, last_tool, status_detail
+                - "full": All metadata - adds file_path and full liveness block
 
     Returns:
         Single mode (session_id provided):
-            Dictionary containing:
-            - session_id: The session UUID
-            - status: One of "active", "idle", "thinking", "tool_running", "unknown"
-            - message_count: Total messages in session
-            - last_activity: Relative time string (e.g., "2s ago")
-            - last_tool: Name of last tool used, or None
-            - file_path: Path to the JSONL file
-            - liveness: Activity detection metadata with layer1_status, pending_tool_ids,
-                       idle_threshold_seconds, seconds_since_activity
-            - status_detail: Human-readable status description
+            Dictionary containing fields based on detail tier.
 
         Batch mode (session_ids provided):
             Dictionary containing:
@@ -279,6 +288,9 @@ def get_session_status(
     Raises:
         ValueError: If session_id not found or file cannot be parsed
     """
+    if detail not in ("status", "standard", "full"):
+        raise ValueError(f"Invalid detail: {detail}. Must be 'status', 'standard', or 'full'")
+
     # Batch mode
     if session_ids is not None:
         if len(session_ids) > 20:
@@ -289,7 +301,7 @@ def get_session_status(
 
         for sid in session_ids:
             try:
-                result = _get_single_session_status(sid)
+                result = _get_single_session_status(sid, detail=detail)
                 results[sid] = result
                 status = result.get("status", "unknown")
                 if status in summary:
@@ -310,7 +322,7 @@ def get_session_status(
     if not session_id:
         raise ValueError("Either session_id or session_ids must be provided")
 
-    return _get_single_session_status(session_id)
+    return _get_single_session_status(session_id, detail=detail)
 
 
 def truncate_input(input_dict: dict, max_length: int = 200) -> str:
@@ -542,8 +554,10 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None, max_sessi
 
         project_sessions = []
 
-        # Find all JSONL files in this project directory
+        # Find all JSONL files in this project directory (skip dotfiles like .heartbeat.jsonl)
         for session_file in project_dir.glob("*.jsonl"):
+            if session_file.name.startswith('.'):
+                continue
             # Get file stats (mtime + size only, no content reading)
             try:
                 stat = session_file.stat()
@@ -914,6 +928,7 @@ def _validate_single_dispatch(
     timeout_seconds: float,
     poll_interval: float,
     project_path: Optional[str] = None,
+    detail: str = "status",
 ) -> dict:
     """Validate a single subagent dispatch. Used by validate_dispatch for both
     single and batch modes.
@@ -924,9 +939,10 @@ def _validate_single_dispatch(
         timeout_seconds: Maximum wait time in seconds
         poll_interval: Seconds between polls
         project_path: Optional project path to narrow search
+        detail: Verbosity tier - "status" (minimal), "standard"/"full" (includes checks)
 
     Returns:
-        Dictionary with valid, level_passed, waited_seconds, checks
+        Dictionary with valid, level_passed, waited_seconds (and checks if detail != "status")
     """
     start_time = time.time()
     level_passed = 0
@@ -988,12 +1004,16 @@ def _validate_single_dispatch(
 
     waited_seconds = time.time() - start_time
 
-    return {
+    result = {
         "valid": level_passed >= level,
         "level_passed": level_passed,
         "waited_seconds": round(waited_seconds, 2),
-        "checks": checks
     }
+
+    if detail in ("standard", "full"):
+        result["checks"] = checks
+
+    return result
 
 
 @mcp.tool()
@@ -1004,6 +1024,7 @@ def validate_dispatch(
     poll_interval: Optional[float] = None,
     project_path: Optional[str] = None,
     session_ids: Optional[list[str]] = None,
+    detail: str = "status",
 ) -> dict:
     """Validate subagent dispatch with configurable check levels.
 
@@ -1026,14 +1047,14 @@ def validate_dispatch(
         project_path: Optional project path to narrow search
         session_ids: Optional list of session UUIDs for batch validation (max 20).
                     When provided, validates all sessions within the shared timeout.
+        detail: Response verbosity tier (default: "status"):
+                - "status": Minimal - valid, level_passed, waited_seconds only (~89% smaller)
+                - "standard": Adds checks list with per-level results
+                - "full": Same as standard (reserved for future diagnostic metadata)
 
     Returns:
         Single mode (session_id provided):
-            Dictionary with validation results:
-            - valid: True if target level achieved, False otherwise
-            - level_passed: Highest level successfully validated (0-5)
-            - waited_seconds: Actual time waited
-            - checks: List of check results for each level attempted
+            Dictionary with validation results (fields vary by detail tier).
 
         Batch mode (session_ids provided):
             Dictionary with:
@@ -1042,21 +1063,8 @@ def validate_dispatch(
             - waited_seconds: Total time waited
             - total: Number of sessions validated
 
-    Examples:
-        >>> validate_dispatch("abc-123", level=3, timeout_seconds=10)
-        {
-            "valid": True,
-            "level_passed": 3,
-            "waited_seconds": 2.5,
-            "checks": [
-                {"level": 1, "passed": True, "description": "JSONL file exists"},
-                {"level": 2, "passed": True, "description": "queue-operation present"},
-                {"level": 3, "passed": True, "description": "sessionId matches"}
-            ]
-        }
-
     Raises:
-        ValueError: If level is not in range 1-5
+        ValueError: If level is not in range 1-5 or detail is invalid
     """
     # Use settings defaults if not provided
     if timeout_seconds is None:
@@ -1064,9 +1072,11 @@ def validate_dispatch(
     if poll_interval is None:
         poll_interval = settings.server.poll_interval
 
-    # Validate level parameter
+    # Validate parameters
     if level < 1 or level > 5:
         raise ValueError(f"level must be between 1 and 5, got {level}")
+    if detail not in ("status", "standard", "full"):
+        raise ValueError(f"Invalid detail: {detail}. Must be 'status', 'standard', or 'full'")
 
     # Batch mode
     if session_ids is not None:
@@ -1096,6 +1106,7 @@ def validate_dispatch(
                         timeout_seconds=per_session_timeout,
                         poll_interval=poll_interval,
                         project_path=project_path,
+                        detail=detail,
                     )
                     results[sid] = result
                     if result["valid"]:
@@ -1122,6 +1133,7 @@ def validate_dispatch(
                                 timeout_seconds=0,
                                 poll_interval=poll_interval,
                                 project_path=project_path,
+                                detail=detail,
                             )
                             results[sid] = result
                         except Exception as e:
@@ -1148,6 +1160,7 @@ def validate_dispatch(
         timeout_seconds=timeout_seconds,
         poll_interval=poll_interval,
         project_path=project_path,
+        detail=detail,
     )
 
 

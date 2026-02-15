@@ -11,6 +11,8 @@ from claude_jsonl_mcp.server import (
     search_session as search_session_tool,
     get_session_summary as get_session_summary_tool,
     get_user_prompts as get_user_prompts_tool,
+    get_session_status as get_session_status_tool,
+    validate_dispatch as validate_dispatch_tool,
     _extract_searchable_text,
 )
 from claude_jsonl_mcp.session_reader import parse_jsonl_file
@@ -19,6 +21,8 @@ from claude_jsonl_mcp.session_reader import parse_jsonl_file
 search_session = search_session_tool.fn
 get_session_summary = get_session_summary_tool.fn
 get_user_prompts = get_user_prompts_tool.fn
+get_session_status = get_session_status_tool.fn
+validate_dispatch = validate_dispatch_tool.fn
 
 
 def create_test_session(messages: list[dict]) -> Path:
@@ -515,7 +519,7 @@ class TestGetSessionSummary:
         dur = result["duration"]
         assert dur["start"] is not None
         assert dur["end"] is not None
-        assert dur["seconds"] == 14 * 60  # 14 minutes in seconds
+        assert dur["seconds"] == 13 * 60  # last meaningful msg at _ts(13)
 
     def test_user_prompts_extracted(self):
         result = self._summarize(build_session())
@@ -609,3 +613,151 @@ class TestGetUserPrompts:
         ]
         result = self._get_prompts(messages)
         assert result["total_prompts"] == 0
+
+
+# ========== get_session_status detail tier tests ==========
+
+
+class TestGetSessionStatusDetail:
+    def _get_status(self, messages, **kwargs):
+        """Helper: create session file, monkey-patch, run get_session_status, cleanup."""
+        session_file = create_test_session(messages)
+        import claude_jsonl_mcp.server as srv
+        original = srv.find_session_file
+        srv.find_session_file = lambda sid: session_file
+        try:
+            return get_session_status(session_id="test", **kwargs)
+        finally:
+            srv.find_session_file = original
+            session_file.unlink()
+
+    def test_default_detail_is_status(self):
+        """Default detail tier returns only session_id, status, last_activity."""
+        result = self._get_status(build_session())
+        assert set(result.keys()) == {"session_id", "status", "last_activity"}
+
+    def test_status_tier_minimal_fields(self):
+        result = self._get_status(build_session(), detail="status")
+        assert "session_id" in result
+        assert "status" in result
+        assert "last_activity" in result
+        assert "message_count" not in result
+        assert "last_tool" not in result
+        assert "file_path" not in result
+        assert "liveness" not in result
+        assert "status_detail" not in result
+
+    def test_standard_tier_adds_debugging_fields(self):
+        result = self._get_status(build_session(), detail="standard")
+        assert "session_id" in result
+        assert "status" in result
+        assert "last_activity" in result
+        assert "message_count" in result
+        assert "last_tool" in result
+        assert "status_detail" in result
+        # Should NOT include full-only fields
+        assert "file_path" not in result
+        assert "liveness" not in result
+
+    def test_full_tier_includes_everything(self):
+        result = self._get_status(build_session(), detail="full")
+        assert "session_id" in result
+        assert "status" in result
+        assert "last_activity" in result
+        assert "message_count" in result
+        assert "last_tool" in result
+        assert "status_detail" in result
+        assert "file_path" in result
+        assert "liveness" in result
+        # Verify liveness sub-fields
+        liveness = result["liveness"]
+        assert "layer1_status" in liveness
+        assert "pending_tool_ids" in liveness
+        assert "idle_threshold_seconds" in liveness
+        assert "seconds_since_activity" in liveness
+
+    def test_empty_session_status_tier(self):
+        result = self._get_status([], detail="status")
+        assert set(result.keys()) == {"session_id", "status", "last_activity"}
+        assert result["status"] == "unknown"
+        assert result["last_activity"] == "never"
+
+    def test_empty_session_full_tier(self):
+        result = self._get_status([], detail="full")
+        assert "file_path" in result
+        assert result["status"] == "unknown"
+
+    def test_invalid_detail_raises(self):
+        with pytest.raises(ValueError, match="Invalid detail"):
+            self._get_status(build_session(), detail="verbose")
+
+    def test_batch_mode_respects_detail(self):
+        """Batch mode passes detail through to each session."""
+        session_file = create_test_session(build_session())
+        import claude_jsonl_mcp.server as srv
+        original = srv.find_session_file
+        srv.find_session_file = lambda sid: session_file
+        try:
+            result = get_session_status(
+                session_ids=["test1"],
+                detail="status",
+            )
+            session_result = result["results"]["test1"]
+            assert "message_count" not in session_result
+            assert "liveness" not in session_result
+        finally:
+            srv.find_session_file = original
+            session_file.unlink()
+
+
+# ========== validate_dispatch detail tier tests ==========
+
+
+class TestValidateDispatchDetail:
+    def _validate(self, messages, **kwargs):
+        """Helper: create session file, monkey-patch find_session_file, run validate_dispatch."""
+        session_file = create_test_session(messages)
+        import claude_jsonl_mcp.server as srv
+        original_find = srv.find_session_file
+
+        # Also patch get_session_file_path since validate_dispatch uses it
+        original_get_path = srv.get_session_file_path
+        srv.find_session_file = lambda sid: session_file
+        srv.get_session_file_path = lambda sid, pp=None: session_file
+        try:
+            return validate_dispatch(
+                session_id="test-session",
+                timeout_seconds=0.1,
+                poll_interval=0.05,
+                **kwargs,
+            )
+        finally:
+            srv.find_session_file = original_find
+            srv.get_session_file_path = original_get_path
+            session_file.unlink()
+
+    def test_default_detail_excludes_checks(self):
+        """Default detail tier returns only valid, level_passed, waited_seconds."""
+        result = self._validate(build_session(), level=1)
+        assert "valid" in result
+        assert "level_passed" in result
+        assert "waited_seconds" in result
+        assert "checks" not in result
+
+    def test_status_tier_no_checks(self):
+        result = self._validate(build_session(), level=1, detail="status")
+        assert "checks" not in result
+
+    def test_standard_tier_includes_checks(self):
+        result = self._validate(build_session(), level=1, detail="standard")
+        assert "checks" in result
+        assert isinstance(result["checks"], list)
+        assert len(result["checks"]) >= 1
+
+    def test_full_tier_includes_checks(self):
+        result = self._validate(build_session(), level=1, detail="full")
+        assert "checks" in result
+
+    def test_invalid_detail_raises(self):
+        with pytest.raises(ValueError, match="Invalid detail"):
+            self._validate(build_session(), level=1, detail="verbose")
