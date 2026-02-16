@@ -22,5 +22,8 @@ htmlcov/
 # Logs
 *.log
 
+# Runtime data
+.heartbeat.jsonl
+
 # Windows artifacts
 nul

@@ -132,7 +132,7 @@ class Settings(BaseSettings):
             Settings instance loaded from the given file, or defaults
             if the file does not exist or is invalid.
         """
-        if config_path.exists():
+        if config_path is not None and config_path.exists():
             try:
                 with open(config_path, 'r', encoding='utf-8') as f:
                     file_config = json.load(f)

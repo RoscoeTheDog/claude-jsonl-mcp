@@ -1,12 +1,10 @@
-"""Tests for installation scripts (installer.py, uninstaller.py, and shell wrappers).
+"""Tests for installation scripts (installer.py, uninstaller.py, and setup wrappers).
 
-Architecture (post-refactor):
+Architecture:
   - scripts/installer.py    - Core installation logic (vanilla Python stdlib)
   - scripts/uninstaller.py  - Core uninstallation logic (vanilla Python stdlib)
-  - scripts/install.bat     - Thin wrapper that finds Python and calls installer.py
-  - scripts/install.sh      - Thin wrapper that finds Python and calls installer.py
-  - scripts/uninstall.bat   - Thin wrapper that finds Python and calls uninstaller.py
-  - scripts/uninstall.sh    - Thin wrapper that finds Python and calls uninstaller.py
+  - scripts/setup.bat       - Unified Windows wrapper (finds Python, calls installer.py)
+  - scripts/setup.sh        - Unified Unix wrapper (finds Python, calls installer.py)
 """
 from __future__ import annotations
 
@@ -48,8 +46,8 @@ class TestInstallerPy:
 
         # Known stdlib modules that are acceptable
         stdlib_modules = {
-            "argparse", "ctypes", "json", "os", "platform", "shutil",
-            "socket", "subprocess", "sys", "tarfile", "tempfile",
+            "argparse", "ctypes", "json", "logging", "os", "platform",
+            "shutil", "socket", "subprocess", "sys", "tarfile", "tempfile",
             "textwrap", "time", "traceback", "urllib", "urllib.request",
             "zipfile", "pathlib", "typing", "__future__", "venv",
         }
@@ -131,8 +129,9 @@ class TestUninstallerPy:
         tree = ast.parse(content)
 
         stdlib_modules = {
-            "argparse", "ctypes", "json", "os", "platform", "shutil",
-            "subprocess", "sys", "time", "pathlib", "typing", "__future__",
+            "argparse", "ctypes", "json", "logging", "os", "platform",
+            "shutil", "subprocess", "sys", "time", "traceback", "pathlib",
+            "typing", "__future__",
         }
 
         for node in ast.walk(tree):
@@ -169,142 +168,73 @@ class TestUninstallerPy:
             assert func in content, f"Missing function: {func}"
 
 
-class TestInstallBat:
-    """Tests for scripts/install.bat (thin Windows wrapper)."""
+class TestSetupBat:
+    """Tests for scripts/setup.bat (unified Windows wrapper)."""
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_install_bat_exists(self):
-        """Test that install.bat exists."""
-        script_path = PROJECT_ROOT / "scripts" / "install.bat"
+    def test_setup_bat_exists(self):
+        """Test that setup.bat exists."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.bat"
         assert script_path.exists()
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_install_bat_calls_installer_py(self):
-        """Test that install.bat calls installer.py."""
-        script_path = PROJECT_ROOT / "scripts" / "install.bat"
+    def test_setup_bat_calls_installer_py(self):
+        """Test that setup.bat calls installer.py."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.bat"
         content = script_path.read_text(encoding="utf-8")
         assert "installer.py" in content
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_install_bat_finds_python(self):
-        """Test that install.bat has Python detection logic."""
-        script_path = PROJECT_ROOT / "scripts" / "install.bat"
+    def test_setup_bat_finds_python(self):
+        """Test that setup.bat has Python detection logic."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.bat"
         content = script_path.read_text(encoding="utf-8")
         assert "where python" in content.lower() or "python" in content.lower()
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_install_bat_has_admin_check(self):
-        """Test that install.bat checks for admin privileges."""
-        script_path = PROJECT_ROOT / "scripts" / "install.bat"
+    def test_setup_bat_has_admin_check(self):
+        """Test that setup.bat checks for admin privileges."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.bat"
         content = script_path.read_text(encoding="utf-8")
         assert "net session" in content.lower()
 
-    @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_install_bat_has_pause(self):
-        """Test that install.bat pauses at the end."""
-        script_path = PROJECT_ROOT / "scripts" / "install.bat"
-        content = script_path.read_text(encoding="utf-8")
-        assert "pause" in content.lower()
 
-
-class TestInstallSh:
-    """Tests for scripts/install.sh (thin Unix wrapper)."""
+class TestSetupSh:
+    """Tests for scripts/setup.sh (unified Unix wrapper)."""
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_install_sh_exists(self):
-        """Test that install.sh exists."""
-        script_path = PROJECT_ROOT / "scripts" / "install.sh"
+    def test_setup_sh_exists(self):
+        """Test that setup.sh exists."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.sh"
         assert script_path.exists()
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_install_sh_is_executable(self):
-        """Test that install.sh has executable permissions."""
-        script_path = PROJECT_ROOT / "scripts" / "install.sh"
+    def test_setup_sh_is_executable(self):
+        """Test that setup.sh has executable permissions."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.sh"
         assert script_path.stat().st_mode & 0o111
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_install_sh_has_shebang(self):
-        """Test that install.sh has proper shebang."""
-        script_path = PROJECT_ROOT / "scripts" / "install.sh"
+    def test_setup_sh_has_shebang(self):
+        """Test that setup.sh has proper shebang."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.sh"
         first_line = script_path.read_text(encoding="utf-8").split("\n")[0]
         assert first_line.startswith("#!/")
         assert "sh" in first_line or "bash" in first_line
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_install_sh_calls_installer_py(self):
-        """Test that install.sh calls installer.py."""
-        script_path = PROJECT_ROOT / "scripts" / "install.sh"
+    def test_setup_sh_calls_installer_py(self):
+        """Test that setup.sh calls installer.py."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.sh"
         content = script_path.read_text(encoding="utf-8")
         assert "installer.py" in content
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_install_sh_finds_python(self):
-        """Test that install.sh has Python detection logic."""
-        script_path = PROJECT_ROOT / "scripts" / "install.sh"
+    def test_setup_sh_finds_python(self):
+        """Test that setup.sh has Python detection logic."""
+        script_path = PROJECT_ROOT / "scripts" / "setup.sh"
         content = script_path.read_text(encoding="utf-8")
         assert "python3" in content or "python" in content
-
-
-class TestUninstallBat:
-    """Tests for scripts/uninstall.bat (thin Windows wrapper)."""
-
-    @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_uninstall_bat_exists(self):
-        """Test that uninstall.bat exists."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.bat"
-        assert script_path.exists()
-
-    @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_uninstall_bat_calls_uninstaller_py(self):
-        """Test that uninstall.bat calls uninstaller.py."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.bat"
-        content = script_path.read_text(encoding="utf-8")
-        assert "uninstaller.py" in content
-
-    @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_uninstall_bat_has_admin_check(self):
-        """Test that uninstall.bat checks for admin privileges."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.bat"
-        content = script_path.read_text(encoding="utf-8")
-        assert "net session" in content.lower()
-
-    @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-    def test_uninstall_bat_has_pause(self):
-        """Test that uninstall.bat pauses at the end."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.bat"
-        content = script_path.read_text(encoding="utf-8")
-        assert "pause" in content.lower()
-
-
-class TestUninstallSh:
-    """Tests for scripts/uninstall.sh (thin Unix wrapper)."""
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_uninstall_sh_exists(self):
-        """Test that uninstall.sh exists."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.sh"
-        assert script_path.exists()
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_uninstall_sh_is_executable(self):
-        """Test that uninstall.sh has executable permissions."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.sh"
-        assert script_path.stat().st_mode & 0o111
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_uninstall_sh_has_shebang(self):
-        """Test that uninstall.sh has proper shebang."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.sh"
-        first_line = script_path.read_text(encoding="utf-8").split("\n")[0]
-        assert first_line.startswith("#!/")
-        assert "sh" in first_line or "bash" in first_line
-
-    @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
-    def test_uninstall_sh_calls_uninstaller_py(self):
-        """Test that uninstall.sh calls uninstaller.py."""
-        script_path = PROJECT_ROOT / "scripts" / "uninstall.sh"
-        content = script_path.read_text(encoding="utf-8")
-        assert "uninstaller.py" in content
 
 
 class TestScriptConsistency:
@@ -315,10 +245,8 @@ class TestScriptConsistency:
         scripts = [
             "installer.py",
             "uninstaller.py",
-            "install.bat",
-            "install.sh",
-            "uninstall.bat",
-            "uninstall.sh",
+            "setup.bat",
+            "setup.sh",
         ]
         for script in scripts:
             script_path = PROJECT_ROOT / "scripts" / script
@@ -327,7 +255,7 @@ class TestScriptConsistency:
     @pytest.mark.skipif(sys.platform == "win32", reason="Unix only")
     def test_unix_scripts_executable(self):
         """Test that all .sh scripts are executable."""
-        scripts = ["install.sh", "uninstall.sh"]
+        scripts = ["setup.sh"]
         for script in scripts:
             script_path = PROJECT_ROOT / "scripts" / script
             assert script_path.stat().st_mode & 0o111, f"Not executable: {script}"
