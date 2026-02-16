@@ -108,8 +108,10 @@ class Settings(BaseSettings):
                 with open(config_path, 'r', encoding='utf-8') as f:
                     file_config = json.load(f)
 
+                # Strip comment fields (_*, $*) before merging
+                stripped = _strip_comment_fields(file_config)
                 # Merge file config with provided values (values take precedence)
-                merged = {**file_config, **values}
+                merged = {**stripped, **values}
                 return merged
             except (json.JSONDecodeError, OSError):
                 # If file is invalid, just use provided values
@@ -136,10 +138,38 @@ class Settings(BaseSettings):
             try:
                 with open(config_path, 'r', encoding='utf-8') as f:
                     file_config = json.load(f)
-                return cls(**file_config)
+                stripped = _strip_comment_fields(file_config)
+                return cls(**stripped)
             except (json.JSONDecodeError, OSError):
                 pass
         return cls()
+
+
+def _strip_comment_fields(data: dict) -> dict:
+    """Recursively remove comment fields from config dictionaries.
+
+    JSON doesn't support comments natively. This enables inline documentation
+    in config.json files using _-prefixed or $-prefixed keys::
+
+        {
+            "_comment": "Daemon configuration",
+            "daemon": {
+                "port": 8422,
+                "_port_help": "null = auto-assign based on username"
+            },
+            "$schema": "https://example.com/schema.json"
+        }
+
+    These keys are stripped at load time so they don't interfere with
+    Pydantic validation.
+    """
+    if not isinstance(data, dict):
+        return data
+    return {
+        k: _strip_comment_fields(v) if isinstance(v, dict) else v
+        for k, v in data.items()
+        if not k.startswith('_') and not k.startswith('$')
+    }
 
 
 def get_settings() -> Settings:

@@ -71,14 +71,14 @@ DEFAULT_POLL_INTERVAL = 5
 # Grace period after worker start before checking port connectivity (seconds)
 STARTUP_GRACE_SECONDS = 60
 
-# Circuit breaker: stop restarting after this many consecutive failures
-MAX_CONSECUTIVE_FAILURES = 10
-
 # Exponential backoff: base delay in seconds (5, 10, 20, 40, 80, 160... capped)
 BACKOFF_BASE_SECONDS = 5
 
-# Maximum delay between restart attempts (5 minutes)
+# Maximum delay between restart attempts (5 minutes plateau)
 BACKOFF_MAX_SECONDS = 300
+
+# Log level escalation threshold: switch from WARNING to ERROR after this many failures
+FAILURE_ESCALATION_THRESHOLD = 10
 
 # Seconds to wait for port release after stopping a worker
 PORT_RELEASE_WAIT_SECONDS = 5
@@ -456,9 +456,10 @@ class MultiUserDispatcher:
         This is called periodically from the main loop. It checks each
         worker's process status, port connectivity, and config file for changes.
 
-        Circuit breaker: After MAX_CONSECUTIVE_FAILURES restarts without
-        recovery, stops attempting restarts. Exponential backoff delays
-        restarts to allow port TIME_WAIT cleanup and avoid rapid cycling.
+        Perpetual self-healing: Uses exponential backoff with a plateau at
+        BACKOFF_MAX_SECONDS. Never stops retrying -- the server will eventually
+        self-heal when the underlying issue resolves. Log level escalates from
+        WARNING to ERROR after FAILURE_ESCALATION_THRESHOLD consecutive failures.
         """
         now = time.time()
 
@@ -521,16 +522,7 @@ class MultiUserDispatcher:
                                 worker.next_restart_at = 0
 
             if needs_restart:
-                # Circuit breaker check
-                if worker.consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
-                    logger.error(
-                        f"Circuit breaker OPEN for {username}: "
-                        f"{worker.consecutive_failures} consecutive failures, "
-                        f"not restarting (reason: {restart_reason})"
-                    )
-                    continue
-
-                # Backoff check
+                # Backoff check: wait for scheduled restart time
                 if now < worker.next_restart_at:
                     wait_remaining = worker.next_restart_at - now
                     logger.debug(
@@ -539,11 +531,6 @@ class MultiUserDispatcher:
                     )
                     continue
 
-                logger.warning(
-                    f"Worker for {username} {restart_reason}, "
-                    f"restarting (failure #{worker.consecutive_failures + 1})"
-                )
-
                 # Increment failure count and calculate next backoff
                 worker.consecutive_failures += 1
                 backoff = min(
@@ -551,9 +538,19 @@ class MultiUserDispatcher:
                     BACKOFF_MAX_SECONDS,
                 )
                 worker.next_restart_at = now + backoff
-                logger.info(
-                    f"Backoff for {username}: {backoff:.0f}s "
-                    f"(attempt {worker.consecutive_failures}/{MAX_CONSECUTIVE_FAILURES})"
+
+                # Escalate log level after threshold
+                log_fn = (
+                    logger.error
+                    if worker.consecutive_failures >= FAILURE_ESCALATION_THRESHOLD
+                    else logger.warning
+                )
+                at_plateau = backoff >= BACKOFF_MAX_SECONDS
+                log_fn(
+                    f"Worker for {username} {restart_reason}, "
+                    f"restarting (failure #{worker.consecutive_failures}, "
+                    f"next retry in {backoff:.0f}s"
+                    f"{', at plateau' if at_plateau else ''})"
                 )
 
                 # Wait for port to be released before restarting

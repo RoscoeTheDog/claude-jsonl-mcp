@@ -1594,6 +1594,26 @@ def get_user_prompts(
     }
 
 
+def _write_port_status(port: int, logs_dir) -> None:
+    """Write the actual bound port to a status file for client discovery.
+
+    When a dynamic port fallback occurs, clients need to know which port
+    the server actually bound to. This writes a simple JSON status file
+    alongside the logs.
+    """
+    import json as _json
+    from pathlib import Path
+
+    status_file = Path(logs_dir) / "server_status.json"
+    try:
+        status_file.write_text(
+            _json.dumps({"port": port, "status": "starting"}, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass  # Non-critical; log already records the port
+
+
 def main():
     """Run the MCP server using configured transport.
 
@@ -1659,11 +1679,35 @@ def main():
         _sock.bind((host, port))
     except OSError as e:
         _sock.close()
-        logger.error(f"Port {port} already in use on {host}: {e}")
-        sys.exit(48)  # Conventional EADDRINUSE exit code
+        logger.warning(f"Port {port} already in use on {host}: {e}")
+
+        # Dynamic port fallback: scan for next available port
+        original_port = port
+        for candidate in range(port + 1, port + 101):
+            _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                _probe.bind((host, candidate))
+                _probe.close()
+                port = candidate
+                logger.info(
+                    f"Configured port {original_port} unavailable, "
+                    f"using fallback port {port}"
+                )
+                break
+            except OSError:
+                _probe.close()
+                continue
+        else:
+            logger.error(
+                f"No available port in range {original_port + 1}-{original_port + 100}"
+            )
+            sys.exit(48)  # Conventional EADDRINUSE exit code
     else:
         # Port is free - release it so mcp.run() can bind it
         _sock.close()
+
+    # Write actual port to status file for client discovery
+    _write_port_status(port, logs_dir)
 
     logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
     mcp.run(
