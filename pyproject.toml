@@ -33,3 +33,15 @@ otel = [
 
 [project.scripts]
 claude-jsonl-mcp = "claude_jsonl_mcp.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/claude_jsonl_mcp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/claude_jsonl_mcp/scripts/heartbeat.ps1" = "claude_jsonl_mcp/scripts/heartbeat.ps1"
+"src/claude_jsonl_mcp/scripts/heartbeat.sh" = "claude_jsonl_mcp/scripts/heartbeat.sh"
+"src/claude_jsonl_mcp/scripts/otel-env.ps1" = "claude_jsonl_mcp/scripts/otel-env.ps1"
+"src/claude_jsonl_mcp/scripts/otel-env.sh" = "claude_jsonl_mcp/scripts/otel-env.sh"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

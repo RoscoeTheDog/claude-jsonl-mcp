@@ -569,7 +569,6 @@ def _configure_pythonservice(ctx: InstallerContext) -> None:
     # Create multiple variants to ensure compatibility
     base_python_str = str(base_python_dir).replace("/", "\\")
     venv_str = str(venv_path).replace("/", "\\")
-    project_src = str(ctx.project_root / "src").replace("/", "\\") if ctx.project_root else ""
 
     pth_content = f"""# Python path configuration for pythonservice.exe
 # Standard library from uv-managed Python
@@ -581,8 +580,6 @@ def _configure_pythonservice(ctx: InstallerContext) -> None:
 {venv_str}\\Lib\\site-packages\\win32
 {venv_str}\\Lib\\site-packages\\win32\\lib
 {venv_str}\\Lib\\site-packages\\Pythonwin
-# Application source (editable install)
-{project_src}
 # Enable site module
 import site
 """
@@ -756,12 +753,11 @@ def step_install_package(ctx: InstallerContext, **kwargs) -> None:
     """Install the package using uv pip."""
     print_info(f"Installing from {ctx.project_root}...")
 
-    # Install with uv pip
+    # Install with uv pip (frozen/non-editable)
     cmd = [
         str(ctx.uv_exe),
         "pip",
         "install",
-        "-e",
         str(ctx.project_root),
         "--python",
         str(ctx.venv_python),
@@ -776,7 +772,6 @@ def step_install_package(ctx: InstallerContext, **kwargs) -> None:
             "-m",
             "pip",
             "install",
-            "-e",
             str(ctx.project_root),
         ]
         result = subprocess.run(pip_cmd, capture_output=True, text=True, timeout=300)
@@ -794,7 +789,7 @@ def step_install_package(ctx: InstallerContext, **kwargs) -> None:
     if result.returncode != 0:
         raise InstallError(ctx.current_step, "Package installed but cannot be imported")
 
-    print_ok("Package installed (editable mode)")
+    print_ok("Package installed")
 
     # Install pywin32 on Windows (required for Windows service)
     if is_windows():

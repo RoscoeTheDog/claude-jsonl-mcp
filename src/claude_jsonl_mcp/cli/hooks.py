@@ -35,8 +35,8 @@ def _get_scripts_dir() -> Path:
     """Find the heartbeat scripts directory.
 
     Checks multiple locations:
-    1. Editable install: repo_root/scripts/
-    2. Package install: installed package location
+    1. Package install: claude_jsonl_mcp/scripts/ (frozen install)
+    2. Editable/dev install: repo_root/scripts/
 
     Returns:
         Path to scripts directory
@@ -44,25 +44,26 @@ def _get_scripts_dir() -> Path:
     Raises:
         FileNotFoundError: If scripts directory cannot be found
     """
-    # Try editable install location (repo root)
     current_file = Path(__file__).resolve()
-    repo_root = current_file.parents[3]  # cli/hooks.py -> cli -> claude_jsonl_mcp -> src -> repo_root
-    scripts_dir = repo_root / "scripts"
 
-    if scripts_dir.exists() and (scripts_dir / "heartbeat.ps1").exists():
-        return scripts_dir
-
-    # Try package installation location
+    # Try package-internal location first (frozen install)
     package_root = current_file.parents[1]  # cli/hooks.py -> cli -> claude_jsonl_mcp
     scripts_dir = package_root / "scripts"
 
     if scripts_dir.exists() and (scripts_dir / "heartbeat.ps1").exists():
         return scripts_dir
 
+    # Fallback to repo root (editable/dev install)
+    repo_root = current_file.parents[3]  # -> src -> repo_root
+    scripts_dir = repo_root / "scripts"
+
+    if scripts_dir.exists() and (scripts_dir / "heartbeat.ps1").exists():
+        return scripts_dir
+
     raise FileNotFoundError(
         "Cannot find heartbeat scripts. Expected at:\n"
-        f"  {repo_root / 'scripts'}\n"
-        f"  {package_root / 'scripts'}"
+        f"  {package_root / 'scripts'}\n"
+        f"  {repo_root / 'scripts'}"
     )
 
 
