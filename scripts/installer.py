@@ -14,6 +14,8 @@ Usage:
     python installer.py install --port 8423    # Custom port
     python installer.py uninstall              # Uninstall
     python installer.py uninstall --all        # Uninstall and remove all data
+    python installer.py test                   # Verify server is running
+    python installer.py test --port 8423       # Test with custom port
 
 Exit codes:
     0 - Success
@@ -1278,6 +1280,78 @@ def run_uninstall(
         return 1
 
 
+def run_test(port: int = DEFAULT_PORT) -> int:
+    """Run server connectivity tests standalone."""
+    Colors.init()
+    ctx = InstallerContext()
+    ctx.config_port = port
+
+    print("\n" + "=" * 48)
+    print(f"  {APP_NAME} Server Test")
+    print("=" * 48)
+
+    try:
+        # Locate project root
+        script_dir = Path(__file__).parent.resolve()
+        for candidate in [script_dir.parent, script_dir, Path.cwd()]:
+            if (candidate / "pyproject.toml").exists():
+                ctx.project_root = candidate
+                break
+
+        if ctx.project_root is None:
+            print_error("Could not find project root (pyproject.toml)")
+            return 1
+
+        # Find venv python
+        _, _, venv_path, _ = get_paths()
+        venv_python = (
+            venv_path
+            / ("Scripts" if is_windows() else "bin")
+            / ("python.exe" if is_windows() else "python")
+        )
+
+        if not venv_python.exists():
+            print_error(f"Virtual environment not found at {venv_path}")
+            print_info("Run 'python installer.py install' first.")
+            return 1
+
+        ctx.venv_path = venv_path
+        ctx.venv_python = venv_python
+
+        # Read configured port (may override CLI arg)
+        test_port = _read_configured_port(ctx)
+        if test_port != port:
+            print_info(f"Using configured port {test_port} (from config file)")
+            ctx.config_port = test_port
+
+        print_step(1, 1, "Running server tests")
+        step_run_tests(ctx)
+
+        if ctx.warnings:
+            print(f"\n{Colors.YELLOW}Warnings:{Colors.RESET}")
+            for w in ctx.warnings:
+                print(f"  - {w}")
+            return 1
+
+        return 0
+
+    except InstallError as e:
+        print_error(f"{e.message}")
+        if e.hint:
+            print_info(f"Hint: {e.hint}")
+        return 1
+
+    except KeyboardInterrupt:
+        print(f"\n\n{Colors.YELLOW}Test cancelled by user{Colors.RESET}")
+        return 130
+
+    except Exception as e:
+        logger.exception(f"Unexpected error during test: {e}")
+        print(f"\n{Colors.RED}Unexpected error: {e}{Colors.RESET}")
+        traceback.print_exc()
+        return 1
+
+
 def interactive_menu() -> tuple[str, dict]:
     """Display interactive menu and gather user choices.
 
@@ -1296,12 +1370,13 @@ def interactive_menu() -> tuple[str, dict]:
     print(f"    {Colors.BOLD}1{Colors.RESET}) Install (fresh installation)")
     print(f"    {Colors.BOLD}2{Colors.RESET}) Reinstall (force recreate venv)")
     print(f"    {Colors.BOLD}3{Colors.RESET}) Uninstall")
+    print(f"    {Colors.BOLD}4{Colors.RESET}) Test (verify server is running)")
     print()
     print(f"    {Colors.DIM}q) Quit{Colors.RESET}")
     print()
 
     while True:
-        choice = input("  Enter choice [1-3, q]: ").strip().lower()
+        choice = input("  Enter choice [1-4, q]: ").strip().lower()
 
         if choice in ("q", "quit", "exit"):
             return "quit", {}
@@ -1311,8 +1386,10 @@ def interactive_menu() -> tuple[str, dict]:
             return "install", _interactive_install_options(force=True)
         elif choice == "3":
             return "uninstall", _interactive_uninstall_options()
+        elif choice == "4":
+            return "test", {"port": DEFAULT_PORT}
         else:
-            print(f"  {Colors.RED}Invalid choice. Please enter 1-3 or q.{Colors.RESET}")
+            print(f"  {Colors.RED}Invalid choice. Please enter 1-4 or q.{Colors.RESET}")
 
 
 def _interactive_install_options(force: bool = False) -> dict:
@@ -1348,9 +1425,16 @@ def _interactive_install_options(force: bool = False) -> dict:
     # Skip tests option
     print()
     print("  Run connectivity tests after install? [Y/n]: ", end="")
-    test_input = input().strip().lower()
-    if test_input in ("n", "no"):
-        options["skip_tests"] = True
+    while True:
+        test_input = input().strip().lower()
+        if test_input in ("", "y", "yes"):
+            break
+        elif test_input in ("n", "no"):
+            options["skip_tests"] = True
+            break
+        else:
+            print(f"  {Colors.YELLOW}Please enter y or n.{Colors.RESET}")
+            print("  Run connectivity tests after install? [Y/n]: ", end="")
 
     return options
 
@@ -1371,16 +1455,30 @@ def _interactive_uninstall_options() -> dict:
     # Remove user data
     print()
     print("  Remove user data (config, logs)? [y/N]: ", end="")
-    user_input = input().strip().lower()
-    if user_input in ("y", "yes"):
-        options["remove_all"] = True
+    while True:
+        user_input = input().strip().lower()
+        if user_input in ("", "n", "no"):
+            break
+        elif user_input in ("y", "yes"):
+            options["remove_all"] = True
+            break
+        else:
+            print(f"  {Colors.YELLOW}Please enter y or n.{Colors.RESET}")
+            print("  Remove user data (config, logs)? [y/N]: ", end="")
 
     # Remove system files (requires admin)
     print()
     print("  Remove system files (uv, shared data)? [y/N]: ", end="")
-    system_input = input().strip().lower()
-    if system_input in ("y", "yes"):
-        options["remove_system"] = True
+    while True:
+        system_input = input().strip().lower()
+        if system_input in ("", "n", "no"):
+            break
+        elif system_input in ("y", "yes"):
+            options["remove_system"] = True
+            break
+        else:
+            print(f"  {Colors.YELLOW}Please enter y or n.{Colors.RESET}")
+            print("  Remove system files (uv, shared data)? [y/N]: ", end="")
 
     # Confirmation
     print()
@@ -1391,9 +1489,15 @@ def _interactive_uninstall_options() -> dict:
         print(f"  {Colors.YELLOW}System files will be deleted.{Colors.RESET}")
     print()
     print("  Continue with uninstall? [y/N]: ", end="")
-    confirm = input().strip().lower()
-    if confirm not in ("y", "yes"):
-        return {"cancelled": True}
+    while True:
+        confirm = input().strip().lower()
+        if confirm in ("", "n", "no"):
+            return {"cancelled": True}
+        elif confirm in ("y", "yes"):
+            break
+        else:
+            print(f"  {Colors.YELLOW}Please enter y or n.{Colors.RESET}")
+            print("  Continue with uninstall? [y/N]: ", end="")
 
     return options
 
@@ -1418,6 +1522,8 @@ def main() -> None:
                   python installer.py install --port 8423  # Custom port
                   python installer.py uninstall            # Uninstall
                   python installer.py uninstall --all      # Uninstall and remove data
+                  python installer.py test                 # Verify server is running
+                  python installer.py test --port 8423     # Test with custom port
             """
             ),
         )
@@ -1445,6 +1551,12 @@ def main() -> None:
         uninstall_parser.add_argument(
             "--system", "-s", dest="remove_system", action="store_true",
             help="Remove system files (uv, shared data)"
+        )
+
+        # Test command
+        test_parser = subparsers.add_parser("test", help="Verify server is running")
+        test_parser.add_argument(
+            "--port", "-p", type=int, default=DEFAULT_PORT, help="Server port to test"
         )
 
         args = parser.parse_args()
@@ -1483,6 +1595,11 @@ def main() -> None:
                         remove_all=options.get("remove_all", False),
                         remove_system=options.get("remove_system", False),
                     )
+            elif command == "test":
+                logger.info("Starting standalone test")
+                exit_code = run_test(
+                    port=options.get("port", DEFAULT_PORT),
+                )
             else:
                 exit_code = 0
         elif args.command == "install":
@@ -1498,6 +1615,9 @@ def main() -> None:
                 remove_all=args.remove_all,
                 remove_system=args.remove_system,
             )
+        elif args.command == "test":
+            logger.info(f"CLI test: port={args.port}")
+            exit_code = run_test(port=args.port)
         elif args.command is None:
             # Non-interactive mode with no command - default to install
             logger.info("Non-interactive mode, defaulting to install")
