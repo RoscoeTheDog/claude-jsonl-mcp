@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import socket
 import sys
 import time
 from collections import Counter
@@ -11,8 +12,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+import anyio
+import uvicorn
 from fastmcp import FastMCP
 from loguru import logger
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from .activity_tracker import SessionActivityTracker, SessionState
 from .config import Settings
@@ -1614,6 +1619,22 @@ def _write_port_status(port: int, logs_dir) -> None:
         pass  # Non-critical; log already records the port
 
 
+# Module-level server start time, set at the beginning of main().
+_server_start_time: float = 0.0
+
+
+async def _health_handler(request: Request) -> JSONResponse:
+    """Handle GET /health requests, returning server health status."""
+    from . import __version__
+
+    return JSONResponse({
+        "status": "ok",
+        "version": __version__,
+        "uptime_seconds": round(time.time() - _server_start_time, 2),
+        "circuit_breaker": {},
+    })
+
+
 def main():
     """Run the MCP server using configured transport.
 
@@ -1647,6 +1668,9 @@ def main():
         $ claude-jsonl-mcp
         $ python -m claude_jsonl_mcp
     """
+    global _server_start_time
+    _server_start_time = time.time()
+
     from .config import Settings
     from .paths import get_logs_dir
 
@@ -1669,11 +1693,19 @@ def main():
         enqueue=True,
     )
     logger.info(f"Server file logging configured: {logs_dir / 'mcp_server.log'}")
+    logger.info(f"Server starting (PID: {os.getpid()})")
+
+    # Security warning: non-localhost binding is accessible from the network.
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        logger.warning(
+            f"Security warning: server configured to bind to {host}, "
+            "which is accessible from the network. "
+            "Consider using 127.0.0.1 for local-only access."
+        )
 
     # Pre-flight port check: uvicorn catches OSError internally and does a
     # graceful shutdown, so the error never propagates to our code. We must
-    # detect port conflicts before handing off to mcp.run().
-    import socket
+    # detect port conflicts before binding.
     _sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         _sock.bind((host, port))
@@ -1703,18 +1735,32 @@ def main():
             )
             sys.exit(48)  # Conventional EADDRINUSE exit code
     else:
-        # Port is free - release it so mcp.run() can bind it
+        # Port is free - release it so the server can bind it
         _sock.close()
 
     # Write actual port to status file for client discovery
     _write_port_status(port, logs_dir)
 
     logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
-    mcp.run(
-        transport=transport,
-        host=host,
-        port=port
-    )
+
+    # Build the Starlette app and attach /health before starting uvicorn.
+    app = mcp.http_app(transport=transport)
+    app.add_route("/health", _health_handler)
+
+    async def _serve() -> None:
+        config = uvicorn.Config(
+            app,
+            host=host,
+            port=port,
+            log_level="info",
+            lifespan="on",
+            timeout_graceful_shutdown=0,
+        )
+        server = uvicorn.Server(config)
+        async with mcp._lifespan_manager():
+            await server.serve()
+
+    anyio.run(_serve)
 
 
 if __name__ == "__main__":

@@ -421,6 +421,39 @@ def remove_from_claude_cli() -> None:
         print_warn(f"Could not update Claude config: {e}")
 
 
+def remove_from_manifest() -> None:
+    """Remove the daemon entry from ~/.claude/mcp-daemons.json manifest."""
+    print_info("Removing from MCP daemons manifest...")
+
+    manifest_path = Path.home() / ".claude" / "mcp-daemons.json"
+    if not manifest_path.exists():
+        print_info("Manifest not found, nothing to remove")
+        return
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+    except json.JSONDecodeError:
+        print_warn("Could not parse manifest file")
+        return
+    except Exception as e:
+        print_warn(f"Could not read manifest: {e}")
+        return
+
+    if APP_NAME not in manifest:
+        print_info("Not found in manifest")
+        return
+
+    del manifest[APP_NAME]
+
+    try:
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+        print_ok("Removed from manifest")
+    except Exception as e:
+        print_warn(f"Could not write manifest: {e}")
+
+
 def remove_directory(path: Path, description: str) -> None:
     """Remove a directory with proper error handling."""
     if not path.exists():
@@ -476,7 +509,7 @@ def run_uninstall(
             print(f"\n\n{Colors.YELLOW}Uninstallation cancelled{Colors.RESET}")
             return 130
 
-    steps_total = 3 + (1 if remove_all else 0) + (1 if remove_system else 0)
+    steps_total = 4 + (1 if remove_all else 0) + (1 if remove_system else 0)
     step_num = 0
 
     # Step 1: Stop service
@@ -495,7 +528,12 @@ def run_uninstall(
     print_step(step_num, steps_total, "Removing CLI configuration")
     remove_from_claude_cli()
 
-    # Step 4: Remove user data (if --all)
+    # Step 4: Remove from MCP daemons manifest
+    step_num += 1
+    print_step(step_num, steps_total, "Removing manifest registration")
+    remove_from_manifest()
+
+    # Step 5: Remove user data (if --all)
     if remove_all:
         step_num += 1
         print_step(step_num, steps_total, "Removing user data")

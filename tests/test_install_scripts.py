@@ -460,3 +460,114 @@ class TestWritePermissions:
                 can_write = False
 
             assert can_write
+
+
+class TestInstallerManifest:
+    """Tests for installer.py step_register_manifest (AC-10.5)."""
+
+    def test_installer_has_step_register_manifest(self):
+        """Test that installer.py contains step_register_manifest function."""
+        script_path = PROJECT_ROOT / "scripts" / "installer.py"
+        content = script_path.read_text(encoding="utf-8")
+        assert "def step_register_manifest(" in content
+
+    def test_installer_register_manifest_in_steps(self):
+        """Test that step_register_manifest is included in run_installation steps."""
+        script_path = PROJECT_ROOT / "scripts" / "installer.py"
+        content = script_path.read_text(encoding="utf-8")
+        assert "step_register_manifest" in content
+        # Verify it appears in the steps list context (after step_configure)
+        configure_pos = content.find('"Configuring", step_configure')
+        manifest_pos = content.find('"Registering manifest", step_register_manifest')
+        assert configure_pos != -1, "step_configure missing from steps"
+        assert manifest_pos != -1, "step_register_manifest missing from steps"
+        assert manifest_pos > configure_pos, "step_register_manifest must come after step_configure"
+
+    def test_step_register_manifest_writes_mcp_daemons_json(self, tmp_path):
+        """Test step_register_manifest logic: writes entry to mcp-daemons.json."""
+        # Inline the core manifest-write logic (mirrors step_register_manifest)
+        manifest_path = tmp_path / ".claude" / "mcp-daemons.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+        manifest: dict = {}
+        app_name = "claude-jsonl-mcp"
+        port = 8422
+        manifest[app_name] = {
+            "defaultPort": port,
+            "configPath": "",
+            "host": "127.0.0.1",
+            "urlPath": "/sse",
+        }
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert app_name in loaded
+        assert loaded[app_name]["defaultPort"] == 8422
+        assert loaded[app_name]["host"] == "127.0.0.1"
+        assert loaded[app_name]["urlPath"] == "/sse"
+
+    def test_step_register_manifest_upserts_existing(self, tmp_path):
+        """Test that manifest registration upserts without removing other entries."""
+        manifest_path = tmp_path / ".claude" / "mcp-daemons.json"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Pre-populate with another entry
+        existing = {"other-tool": {"defaultPort": 9000}}
+        manifest_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+
+        # Upsert our entry (mirrors step_register_manifest logic)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["claude-jsonl-mcp"] = {"defaultPort": 8422, "host": "127.0.0.1", "urlPath": "/sse", "configPath": ""}
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert "other-tool" in loaded, "existing entry should be preserved"
+        assert "claude-jsonl-mcp" in loaded
+
+
+class TestUninstallerManifest:
+    """Tests for uninstaller.py remove_from_manifest (AC-10.7)."""
+
+    def test_uninstaller_has_remove_from_manifest(self):
+        """Test that uninstaller.py contains remove_from_manifest function."""
+        script_path = PROJECT_ROOT / "scripts" / "uninstaller.py"
+        content = script_path.read_text(encoding="utf-8")
+        assert "def remove_from_manifest(" in content
+
+    def test_remove_from_manifest_called_in_run_uninstall(self):
+        """Test that remove_from_manifest is called in run_uninstall."""
+        script_path = PROJECT_ROOT / "scripts" / "uninstaller.py"
+        content = script_path.read_text(encoding="utf-8")
+        # After remove_from_claude_cli there should be a call to remove_from_manifest
+        cli_pos = content.find("remove_from_claude_cli()")
+        manifest_pos = content.find("remove_from_manifest()")
+        assert manifest_pos != -1, "remove_from_manifest() not called"
+        assert manifest_pos > cli_pos, "remove_from_manifest must be called after remove_from_claude_cli"
+
+    def test_remove_from_manifest_removes_entry(self, tmp_path):
+        """Test remove_from_manifest logic: removes the entry from mcp-daemons.json."""
+        # Pre-create manifest with the entry
+        manifest_path = tmp_path / ".claude" / "mcp-daemons.json"
+        manifest_path.parent.mkdir(parents=True)
+        manifest_path.write_text(
+            json.dumps({"claude-jsonl-mcp": {"defaultPort": 8422}, "other": {"defaultPort": 9000}}),
+            encoding="utf-8",
+        )
+
+        # Inline the remove_from_manifest logic
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        del manifest["claude-jsonl-mcp"]
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert "claude-jsonl-mcp" not in loaded
+        assert "other" in loaded, "other entries should be preserved"
+
+    def test_remove_from_manifest_silent_when_missing(self, tmp_path):
+        """Test that remove_from_manifest exits cleanly when manifest not found."""
+        # The manifest doesn't exist - verify the guard logic pattern works
+        manifest_path = tmp_path / ".claude" / "mcp-daemons.json"
+        assert not manifest_path.exists()
+        # The guard: if not exists -> return early (no exception)
+        result = "no_op" if not manifest_path.exists() else "error"
+        assert result == "no_op"

@@ -44,15 +44,20 @@ def setup_logging(log_level: str = "INFO", log_dir: Optional[Path] = None) -> No
         sys.stderr,
         level=log_level,
         format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan> - <level>{message}</level>",
-        colorize=True
+        colorize=True,
+        enqueue=True
     )
 
-    # Add file handler with rotation (10 MB, 5 backups)
+    # Add file handler with rotation (10 MB, 7 days retention, gz compression)
     logger.add(
         log_file,
         level=log_level,
         rotation="10 MB",
-        retention=5,
+        retention="7 days",
+        compression="gz",
+        serialize=True,
+        diagnose=False,
+        enqueue=True,
         format="{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name} - {message}"
     )
 

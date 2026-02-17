@@ -1,5 +1,9 @@
 """Configuration management commands for claude-jsonl-mcp."""
 
+import os
+import subprocess
+import sys
+
 import typer
 
 from ..config import DaemonConfig, Settings
@@ -119,8 +123,9 @@ def edit():
                 f.write(config_json)
             typer.echo(f"[OK] Created new config file: {config_path}")
 
-        # Launch in system editor
-        typer.launch(str(config_path))
+        # Launch in EDITOR env var, with platform-appropriate fallback
+        editor = os.environ.get('EDITOR', 'notepad' if sys.platform == 'win32' else 'vi')
+        subprocess.run([editor, str(config_path)], check=False)
 
     except Exception as e:
         typer.echo(f"[ERROR] Failed to open editor: {e}", err=True)

@@ -38,14 +38,23 @@ class InstallerBase(ABC):
     """
 
     @abstractmethod
-    def install(self, **kwargs) -> None:
+    def is_admin(self) -> bool:
+        """Check if the current process has administrator/root privileges.
+
+        Returns:
+            bool: True if running with admin/root privileges
+        """
+        pass
+
+    @abstractmethod
+    def install(self, force: bool = False) -> None:
         """Install the daemon service on the system.
 
         This registers the daemon with the system's service manager so it can be
         controlled and optionally configured to start at boot.
 
         Args:
-            **kwargs: Platform-specific installation options
+            force: If True, reinstall even if already installed
 
         Raises:
             OSError: If installation fails
@@ -82,20 +91,23 @@ class InstallerBase(ABC):
         pass
 
     @abstractmethod
-    def status(self) -> str:
-        """Get the current status of the daemon service.
+    def get_state(self) -> str:
+        """Get the current state of the daemon service.
 
         Returns:
-            str: Status string such as 'RUNNING', 'STOPPED', or 'UNKNOWN'
+            str: State string such as 'RUNNING', 'STOPPED', or 'UNKNOWN'
         """
         pass
 
     @abstractmethod
-    def list(self) -> list[str]:
+    def list_all_services(self) -> list[dict]:
         """List all installed claude-jsonl-mcp daemon instances.
 
         Returns:
-            list[str]: List of service names or identifiers
+            list[dict]: List of service status objects with keys:
+                - service_name (str): The service identifier
+                - state (str): Current state ('RUNNING', 'STOPPED', 'UNKNOWN')
+                - pid (int | None): Process ID if available
         """
         pass
 
@@ -123,20 +135,32 @@ class WindowsServiceInstaller(InstallerBase):
         """
         return 'claude-jsonl-mcp-daemon'
 
-    def install(self, **kwargs) -> None:
+    def is_admin(self) -> bool:
+        """Check if the current process has administrator privileges on Windows.
+
+        Returns:
+            bool: True if running with administrator privileges
+        """
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+
+    def install(self, force: bool = False) -> None:
         """Install the Windows service.
 
         Delegates to windows_service.install_service() for implementation.
 
         Args:
-            **kwargs: Passed to install_service(), supports 'account' parameter
+            force: If True, reinstall even if already installed
 
         Raises:
             OSError: If installation fails (typically ACCESS_DENIED if not admin)
             ImportError: If pywin32 is not installed or not on Windows
         """
         from .windows_service import install_service
-        install_service(**kwargs)
+        install_service(force=force)
 
     def uninstall(self) -> None:
         """Uninstall the Windows service.
@@ -158,7 +182,7 @@ class WindowsServiceInstaller(InstallerBase):
             subprocess.CalledProcessError: If sc command fails
         """
         service_name = self._service_name()
-        result = subprocess.run(
+        subprocess.run(
             ['sc', 'start', service_name],
             capture_output=True,
             text=True,
@@ -173,15 +197,15 @@ class WindowsServiceInstaller(InstallerBase):
             subprocess.CalledProcessError: If sc command fails
         """
         service_name = self._service_name()
-        result = subprocess.run(
+        subprocess.run(
             ['sc', 'stop', service_name],
             capture_output=True,
             text=True,
             check=True
         )
 
-    def status(self) -> str:
-        """Get the current status of the Windows service.
+    def get_state(self) -> str:
+        """Get the current state of the Windows service.
 
         Queries the service using 'sc query' and parses the STATE line.
 
@@ -211,14 +235,14 @@ class WindowsServiceInstaller(InstallerBase):
         except subprocess.CalledProcessError:
             return 'UNKNOWN'
 
-    def list(self) -> list[str]:
-        """List all claude-jsonl-mcp daemon services.
+    def list_all_services(self) -> list[dict]:
+        """List all claude-jsonl-mcp daemon services with state information.
 
         Queries all services using 'sc query type= service state= all' and
-        filters for claude-jsonl-mcp entries.
+        filters for claude-jsonl-mcp entries. Parses state for each service.
 
         Returns:
-            list[str]: List of service names matching 'claude-jsonl-mcp-daemon-*'
+            list[dict]: List of service status objects with service_name, state, pid
         """
         try:
             result = subprocess.run(
@@ -229,14 +253,27 @@ class WindowsServiceInstaller(InstallerBase):
             )
 
             services = []
-            # Parse output for SERVICE_NAME lines
-            # Example: "SERVICE_NAME: claude-jsonl-mcp-daemon-user"
+            current_name = None
+            current_state = 'UNKNOWN'
+
             for line in result.stdout.splitlines():
-                if 'SERVICE_NAME' in line and 'claude-jsonl-mcp' in line:
-                    # Extract service name after the colon
+                line = line.strip()
+                if line.startswith('SERVICE_NAME') and 'claude-jsonl-mcp' in line:
                     parts = line.split(':', 1)
                     if len(parts) == 2:
-                        services.append(parts[1].strip())
+                        current_name = parts[1].strip()
+                        current_state = 'UNKNOWN'
+                elif current_name and 'STATE' in line:
+                    if 'RUNNING' in line:
+                        current_state = 'RUNNING'
+                    elif 'STOPPED' in line:
+                        current_state = 'STOPPED'
+                    services.append({
+                        'service_name': current_name,
+                        'state': current_state,
+                        'pid': None
+                    })
+                    current_name = None
 
             return services
 
@@ -263,7 +300,16 @@ class LaunchdInstaller(InstallerBase):
         - Use launchctl list for status queries
     """
 
-    def install(self, **kwargs) -> None:
+    def is_admin(self) -> bool:
+        """Check if running as root on macOS.
+
+        Returns:
+            bool: True if running as root (euid == 0)
+        """
+        import os
+        return os.geteuid() == 0
+
+    def install(self, force: bool = False) -> None:
         """Install the daemon using launchd (not yet implemented).
 
         Raises:
@@ -295,19 +341,19 @@ class LaunchdInstaller(InstallerBase):
         """
         raise NotImplementedError("macOS launchd support is not yet implemented")
 
-    def status(self) -> str:
-        """Get daemon status from launchctl (not yet implemented).
+    def get_state(self) -> str:
+        """Get daemon state from launchctl (not yet implemented).
 
         Returns:
-            str: Placeholder status indicating skeleton implementation
+            str: Placeholder state indicating skeleton implementation
         """
         return "SKELETON_IMPLEMENTATION"
 
-    def list(self) -> list[str]:
+    def list_all_services(self) -> list[dict]:
         """List daemon instances from launchctl (not yet implemented).
 
         Returns:
-            list[str]: Empty list (skeleton implementation)
+            list[dict]: Empty list (skeleton implementation)
         """
         return []
 
@@ -332,7 +378,16 @@ class SystemdInstaller(InstallerBase):
         - Use systemctl --user list-units for service discovery
     """
 
-    def install(self, **kwargs) -> None:
+    def is_admin(self) -> bool:
+        """Check if running as root on Linux.
+
+        Returns:
+            bool: True if running as root (euid == 0)
+        """
+        import os
+        return os.geteuid() == 0
+
+    def install(self, force: bool = False) -> None:
         """Install the daemon using systemd (not yet implemented).
 
         Raises:
@@ -364,19 +419,19 @@ class SystemdInstaller(InstallerBase):
         """
         raise NotImplementedError("Linux systemd support is not yet implemented")
 
-    def status(self) -> str:
-        """Get daemon status from systemctl (not yet implemented).
+    def get_state(self) -> str:
+        """Get daemon state from systemctl (not yet implemented).
 
         Returns:
-            str: Placeholder status indicating skeleton implementation
+            str: Placeholder state indicating skeleton implementation
         """
         return "SKELETON_IMPLEMENTATION"
 
-    def list(self) -> list[str]:
+    def list_all_services(self) -> list[dict]:
         """List daemon instances from systemctl (not yet implemented).
 
         Returns:
-            list[str]: Empty list (skeleton implementation)
+            list[dict]: Empty list (skeleton implementation)
         """
         return []
 

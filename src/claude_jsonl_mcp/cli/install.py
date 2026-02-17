@@ -171,15 +171,18 @@ def quick_install(
     5. Enable daemon
     """
     try:
-        # Step 1: Admin check (Windows only)
-        if sys.platform == 'win32' and not _is_admin():
-            print_warning("Administrator privileges required on Windows")
-            print_step("Requesting elevation...")
-            _elevate_and_rerun()
+        # Step 1: Get installer and check admin privileges
+        installer = _get_installer()
+
+        if sys.platform == 'win32':
+            is_admin_check = installer.is_admin() if installer is not None else _is_admin()
+            if not is_admin_check:
+                print_warning("Administrator privileges required on Windows")
+                print_step("Requesting elevation...")
+                _elevate_and_rerun()
 
         # Step 2: Install bootstrap service
         print_step("Installing bootstrap service...")
-        installer = _get_installer()
 
         if installer is None:
             print_warning(

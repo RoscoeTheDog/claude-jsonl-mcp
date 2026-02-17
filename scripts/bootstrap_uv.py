@@ -280,7 +280,18 @@ def pip_install_with_uv(
     result = subprocess.run(cmd, capture_output=True, text=True)
 
     if result.returncode != 0:
-        raise RuntimeError(f"Failed to install packages: {result.stderr}")
+        # Fallback to pip
+        if verbose:
+            print(f"uv pip install failed, falling back to pip: {result.stderr.strip()}")
+        pip_cmd = [str(python_path) if python_path else sys.executable, "-m", "pip", "install"]
+        pip_cmd.extend(packages)
+        if quiet:
+            pip_cmd.append("--quiet")
+        pip_result = subprocess.run(pip_cmd, capture_output=True, text=True)
+        if pip_result.returncode != 0:
+            raise RuntimeError(
+                f"Failed to install packages (uv: {result.stderr.strip()}; pip: {pip_result.stderr.strip()})"
+            )
 
     if verbose:
         print(f"Installed: {', '.join(packages)}")

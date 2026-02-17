@@ -20,6 +20,7 @@ Dependencies:
 """
 
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -57,6 +58,7 @@ from ..paths import (
     APP_NAME,
     _get_user_profile_path,
     get_user_config_file_path,
+    get_user_logs_dir,
 )
 
 # Service/system accounts to skip
@@ -82,6 +84,9 @@ FAILURE_ESCALATION_THRESHOLD = 10
 
 # Seconds to wait for port release after stopping a worker
 PORT_RELEASE_WAIT_SECONDS = 5
+
+# Poll interval when waiting for port release (seconds)
+PORT_RELEASE_POLL_INTERVAL = 0.5
 
 
 @dataclass
@@ -520,6 +525,7 @@ class MultiUserDispatcher:
                                 )
                                 worker.consecutive_failures = 0
                                 worker.next_restart_at = 0
+                                self._clear_circuit_breaker_state(worker)
 
             if needs_restart:
                 # Backoff check: wait for scheduled restart time
@@ -538,6 +544,7 @@ class MultiUserDispatcher:
                     BACKOFF_MAX_SECONDS,
                 )
                 worker.next_restart_at = now + backoff
+                self._write_circuit_breaker_state(worker)
 
                 # Escalate log level after threshold
                 log_fn = (
@@ -673,8 +680,58 @@ class MultiUserDispatcher:
             available, _ = self._check_port_available(host, port)
             if available:
                 return True
-            time.sleep(0.5)
+            time.sleep(PORT_RELEASE_POLL_INTERVAL)
         return False
+
+    def _write_circuit_breaker_state(self, worker: UserWorker) -> None:
+        """Persist circuit breaker state to disk for health monitoring.
+
+        Writes a JSON file to the user's log directory so the health check
+        endpoint can read the current failure state.
+
+        Args:
+            worker: UserWorker whose circuit breaker state to persist
+        """
+        user_log_dir = get_user_logs_dir(worker.username)
+        try:
+            user_log_dir.mkdir(parents=True, exist_ok=True)
+            state_path = user_log_dir / 'circuit_breaker_state.json'
+            backoff = min(
+                BACKOFF_BASE_SECONDS * (2 ** (worker.consecutive_failures - 1)),
+                BACKOFF_MAX_SECONDS,
+            )
+            state = {
+                'username': worker.username,
+                'consecutive_failures': worker.consecutive_failures,
+                'next_restart_at': worker.next_restart_at,
+                'last_failure_time': time.time(),
+                'backoff_seconds': backoff,
+            }
+            state_path.write_text(json.dumps(state), encoding='utf-8')
+        except OSError as e:
+            logger.warning(
+                f"Failed to write circuit breaker state for {worker.username}: {e}"
+            )
+
+    def _clear_circuit_breaker_state(self, worker: UserWorker) -> None:
+        """Remove persisted circuit breaker state when worker recovers.
+
+        Deletes the JSON file written by _write_circuit_breaker_state so the
+        health check endpoint no longer reports a failure for this user.
+
+        Args:
+            worker: UserWorker whose circuit breaker state to clear
+        """
+        user_log_dir = get_user_logs_dir(worker.username)
+        state_path = user_log_dir / 'circuit_breaker_state.json'
+        try:
+            state_path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            logger.warning(
+                f"Failed to clear circuit breaker state for {worker.username}: {e}"
+            )
 
     def _find_port_owner(self, port: int) -> Optional[int]:
         """Find the PID of the process owning a TCP port.

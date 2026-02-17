@@ -20,7 +20,7 @@ from pathlib import Path
 
 import typer
 
-from ..config import DaemonConfig, Settings
+from ..config import DEFAULT_PORT, DaemonConfig, Settings, find_available_port
 from ..paths import (
     APP_NAME,
     get_config_dir,
@@ -34,36 +34,9 @@ from .install import print_error, print_step, print_success, print_warning
 
 app = typer.Typer(name="setup", help="Interactive user setup wizard")
 
-DEFAULT_PORT_START = 8422
-DEFAULT_PORT_END = 8522
+DEFAULT_PORT_START = DEFAULT_PORT
 SERVICE_NAME = "claude-jsonl-mcp-daemon"
 PACKAGE_NAME = "claude_jsonl_mcp"
-
-
-def find_available_port(start: int = DEFAULT_PORT_START, end: int = DEFAULT_PORT_END) -> int:
-    """Scan for the next available port in the given range.
-
-    Attempts to bind to each port on 127.0.0.1 starting from ``start``.
-    Returns the first port that is available for binding.
-
-    Args:
-        start: First port to try (inclusive).
-        end: Last port to try (exclusive).
-
-    Returns:
-        The first available port number.
-
-    Raises:
-        RuntimeError: If no port in the range is available.
-    """
-    for port in range(start, end):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind(("127.0.0.1", port))
-                return port
-            except OSError:
-                continue
-    raise RuntimeError(f"No available port in range {start}-{end}")
 
 
 def _check_windows_service() -> tuple[bool, bool]:

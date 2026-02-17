@@ -4,7 +4,7 @@ import json
 import socket
 from typing import Any
 
-from ..paths import get_config_file_path, get_logs_dir
+from ..paths import get_config_file_path, get_data_dir, get_logs_dir
 
 
 def _is_port_listening(host: str, port: int, timeout: float = 2.0) -> bool:
@@ -103,5 +103,60 @@ def check_health() -> dict[str, Any]:
         else:
             result['message'] = 'Daemon is disabled'
             result['status'] = 'degraded'
+
+    return result
+
+
+def get_daemon_status(username: str | None = None) -> dict[str, Any]:
+    """Get detailed status information about the daemon service.
+
+    Args:
+        username: If provided, load config from the per-user config path.
+
+    Returns:
+        Dictionary with keys:
+        - state (str): 'running', 'stopped', or 'unknown'
+        - port (int): Configured port number
+        - enabled (bool): Whether daemon is enabled in config
+        - pid (int | None): Process ID if detectable
+        - uptime (float | None): Uptime in seconds if detectable
+        - circuit_breaker (dict): Circuit breaker state if available
+    """
+    from ..config import load_config
+
+    result: dict[str, Any] = {
+        'state': 'unknown',
+        'port': 8422,
+        'enabled': False,
+        'pid': None,
+        'uptime': None,
+        'circuit_breaker': {}
+    }
+
+    # Load config to get port and enabled status
+    try:
+        settings = load_config(username)
+        result['port'] = settings.daemon.port
+        result['enabled'] = settings.daemon.enabled
+    except Exception:
+        pass
+
+    # Determine state by checking if port is listening
+    port = result['port']
+    if _is_port_listening('127.0.0.1', port):
+        result['state'] = 'running'
+    elif result['enabled']:
+        result['state'] = 'stopped'
+    else:
+        result['state'] = 'stopped'
+
+    # Read circuit breaker state if available
+    try:
+        cb_path = get_data_dir() / 'circuit_breaker_state.json'
+        if cb_path.exists():
+            with open(cb_path, 'r', encoding='utf-8') as f:
+                result['circuit_breaker'] = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        result['circuit_breaker'] = {}
 
     return result

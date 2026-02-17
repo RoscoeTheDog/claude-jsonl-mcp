@@ -17,6 +17,11 @@ import os
 import sys
 from pathlib import Path
 
+try:
+    from claude_jsonl_mcp.paths import get_config_file_path as _get_config_file_path
+except ImportError:
+    _get_config_file_path = None  # type: ignore[assignment]
+
 
 # Configuration constants
 APP_NAME = "claude-jsonl-mcp"
@@ -31,6 +36,109 @@ def get_claude_config_path() -> Path:
         Path to ~/.claude.json
     """
     return Path.home() / ".claude.json"
+
+
+def get_manifest_path() -> Path:
+    """Get the path to the MCP daemons manifest file.
+
+    Returns:
+        Path to ~/.claude/mcp-daemons.json
+    """
+    return Path.home() / ".claude" / "mcp-daemons.json"
+
+
+def register_in_manifest(
+    name: str,
+    config_path: Path | str,
+    default_port: int = DEFAULT_PORT,
+    host: str = "127.0.0.1",
+    url_path: str = "/sse",
+) -> None:
+    """Register a daemon in the MCP daemons manifest.
+
+    Creates the manifest file if it does not exist. Upserts the entry
+    keyed by `name`, preserving all other entries.
+
+    Args:
+        name: Daemon name (used as the manifest key)
+        config_path: Path to the daemon's config file
+        default_port: Default port for the daemon (default: 8422)
+        host: Host the daemon listens on (default: 127.0.0.1)
+        url_path: URL path for the SSE endpoint (default: /sse)
+    """
+    manifest_path = get_manifest_path()
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    manifest: dict = {}
+    if manifest_path.exists():
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+        except json.JSONDecodeError:
+            manifest = {}
+
+    manifest[name] = {
+        "defaultPort": default_port,
+        "configPath": str(config_path),
+        "host": host,
+        "urlPath": url_path,
+    }
+
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+
+
+def deregister_from_manifest(name: str) -> None:
+    """Remove a daemon entry from the MCP daemons manifest.
+
+    Idempotent: silently returns if the manifest does not exist or the
+    entry is not found.  The manifest file is preserved even when empty.
+
+    Args:
+        name: Daemon name to remove
+    """
+    manifest_path = get_manifest_path()
+    if not manifest_path.exists():
+        return
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+    except json.JSONDecodeError:
+        return
+
+    if name not in manifest:
+        return
+
+    del manifest[name]
+
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+
+
+def configure_claude_code(port: int = DEFAULT_PORT) -> None:
+    """Configure Claude Code CLI to connect to the claude-jsonl-mcp SSE server.
+
+    Writes the SSE endpoint URL to ~/.claude.json under mcpServers.
+    Also registers the daemon in ~/.claude/mcp-daemons.json.
+
+    Args:
+        port: Port number for the SSE endpoint (default: 8422)
+    """
+    add_mcp_server(port=port)
+
+    config_path: Path | str = ""
+    if _get_config_file_path is not None:
+        try:
+            config_path = _get_config_file_path()
+        except Exception:
+            pass
+
+    register_in_manifest(
+        name=APP_NAME,
+        config_path=config_path,
+        default_port=port,
+    )
 
 
 def get_default_venv_path() -> Path:

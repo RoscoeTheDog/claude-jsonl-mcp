@@ -120,15 +120,17 @@ def test_data_dir_structure_on_linux(monkeypatch):
     assert all(part in path_str for part in expected_parts)
 
 
-def test_install_dir_on_windows_with_program_files(monkeypatch):
-    """Test install dir on Windows with PROGRAMFILES set."""
+def test_install_dir_on_windows_with_localappdata(monkeypatch):
+    """Test install dir on Windows uses LOCALAPPDATA/Programs."""
     monkeypatch.setattr(sys, 'platform', 'win32')
-    monkeypatch.setenv('PROGRAMFILES', 'C:\\Program Files')
+    monkeypatch.setenv('LOCALAPPDATA', 'C:\\Users\\TestUser\\AppData\\Local')
+    monkeypatch.delenv('PROGRAMFILES', raising=False)
 
     install_dir = get_install_dir()
 
     assert isinstance(install_dir, Path)
     assert APP_NAME in str(install_dir)
+    assert 'Programs' in install_dir.parts
 
 
 def test_install_dir_on_darwin(monkeypatch):

@@ -7,6 +7,9 @@ Note: Requires Story 13 (platform installer factory) to be implemented.
 Until then, commands will fail gracefully with an informative message.
 """
 
+import json
+import sys
+
 import typer
 
 app = typer.Typer(
@@ -49,6 +52,11 @@ def install(
     Use --force to reinstall if the service is already installed.
     """
     try:
+        from .install import _is_admin, _elevate_and_rerun
+        if sys.platform == 'win32' and not _is_admin():
+            _elevate_and_rerun()
+            raise typer.Exit(0)
+
         installer = _get_installer()
 
         # Check if already installed
@@ -133,7 +141,9 @@ def stop():
 
 
 @app.command()
-def status():
+def status(
+    json_output: bool = typer.Option(False, '--json', help='Output as JSON')
+):
     """Check status of the claude-jsonl-mcp daemon service.
 
     Reports whether the service is installed, running, stopped, etc.
@@ -141,7 +151,30 @@ def status():
     try:
         installer = _get_installer()
         service_status = installer.status()
-        typer.echo(f"Service: {service_status}")
+        installed = service_status != 'UNKNOWN'
+        running = service_status == 'RUNNING'
+
+        try:
+            from ..daemon.session_detector import is_user_session_active
+            session_active = is_user_session_active()
+        except Exception:
+            session_active = False
+
+        service_name = installer.get_service_name() if hasattr(installer, 'get_service_name') else 'claude-jsonl-mcp-daemon'
+        result = {
+            'service_name': service_name,
+            'installed': installed,
+            'running': running,
+            'session_active': session_active,
+        }
+
+        if json_output:
+            typer.echo(json.dumps(result))
+        else:
+            typer.echo(f"Service: {service_status}")
+            typer.echo(f"Installed: {installed}")
+            typer.echo(f"Running: {running}")
+            typer.echo(f"Session active: {session_active}")
     except typer.Exit:
         raise
     except Exception as e:

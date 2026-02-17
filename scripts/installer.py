@@ -955,6 +955,40 @@ def _prompt_user(prompt: str, choices: str = "ync") -> str:
             return choices[0]  # Default to first option
 
 
+def step_register_manifest(ctx: InstallerContext, **kwargs) -> None:
+    """Register the daemon in ~/.claude/mcp-daemons.json manifest."""
+    print_info("Registering in MCP daemons manifest...")
+
+    manifest_path = Path.home() / ".claude" / "mcp-daemons.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    manifest: dict = {}
+    if manifest_path.exists():
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+        except json.JSONDecodeError:
+            manifest = {}
+
+    port = _read_configured_port(ctx)
+    config_path = str(ctx.project_root) if ctx.project_root else ""
+
+    manifest[APP_NAME] = {
+        "defaultPort": port,
+        "configPath": config_path,
+        "host": "127.0.0.1",
+        "urlPath": "/sse",
+    }
+
+    try:
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+        print_ok(f"Registered in manifest: {manifest_path}")
+    except Exception as e:
+        print_warn(f"Could not write manifest: {e}")
+        ctx.warnings.append(f"Manifest registration failed: {e}")
+
+
 def step_run_tests(ctx: InstallerContext, skip: bool = False, **kwargs) -> None:
     """Run server connectivity tests."""
     logger.info(f"step_run_tests started: skip={skip}")
@@ -1072,6 +1106,7 @@ def run_installation(
         ("Installing package", step_install_package),
         ("Installing service", step_install_service),
         ("Configuring", step_configure),
+        ("Registering manifest", step_register_manifest),
         ("Running tests", lambda c, **kw: step_run_tests(c, skip=skip_tests, **kw)),
     ]
 

@@ -62,17 +62,13 @@ def get_install_dir() -> Path:
 
     Returns:
         Path to installation directory (not created automatically)
-        - Windows: C:\\Program Files or user-local equivalent
+        - Windows: %LOCALAPPDATA%\\Programs\\claude-jsonl-mcp
         - macOS: /Applications or ~/Applications
         - Linux: /usr/local or ~/.local
     """
     platform = _get_platform()
 
     if platform == 'windows':
-        # Try Program Files, fall back to user local
-        program_files = os.environ.get('PROGRAMFILES')
-        if program_files:
-            return Path(program_files) / APP_NAME
         localappdata = os.environ.get('LOCALAPPDATA')
         if localappdata:
             return Path(localappdata) / 'Programs' / APP_NAME

@@ -14,8 +14,8 @@ from typing import Optional
 from loguru import logger
 
 from .session_detector import is_user_session_active
-from ..config import Settings
-from ..paths import get_config_file_path, get_logs_dir
+from ..config import ConfigWatcher, ResilientConfigLoader, Settings
+from ..paths import get_logs_dir
 
 
 def configure_logging() -> Path:
@@ -75,7 +75,8 @@ class BootstrapDaemon:
         """Initialize the bootstrap daemon and register signal handlers."""
         self.running = True
         self.mcp_process: Optional[subprocess.Popen] = None
-        self.config_mtime: Optional[float] = None
+        self._config_watcher = ConfigWatcher()
+        self._config_loader = ResilientConfigLoader()
 
         # Configure file logging
         self.log_file = configure_logging()
@@ -134,7 +135,7 @@ class BootstrapDaemon:
                         self._stop_mcp_server()
 
                     # Sleep until next poll
-                    await asyncio.sleep(settings.daemon.session_poll_seconds)
+                    await asyncio.sleep(settings.daemon.config_poll_seconds)
 
                 except Exception as e:
                     logger.error(f"Error in daemon main loop: {e}")
@@ -152,21 +153,16 @@ class BootstrapDaemon:
         """Load settings and detect config file changes.
 
         Returns:
-            Current Settings instance
+            Current Settings instance, falling back to last-known-good on error.
 
         Note:
-            Updates self.config_mtime when file changes detected.
+            Uses ConfigWatcher for debounced mtime detection and
+            ResilientConfigLoader for last-known-good caching.
         """
-        config_path = get_config_file_path()
+        if self._config_watcher.check_for_changes():
+            logger.info("Configuration file changed, reloading settings")
 
-        # Check if config file has changed
-        if config_path.exists():
-            current_mtime = config_path.stat().st_mtime
-            if self.config_mtime is None or current_mtime != self.config_mtime:
-                self.config_mtime = current_mtime
-                logger.info("Configuration file changed, reloading settings")
-
-        return Settings()
+        return self._config_loader.load()
 
     def _get_python_executable(self) -> str:
         """Get the correct Python executable path.
@@ -239,7 +235,7 @@ class BootstrapDaemon:
             self._stderr_file = open(stderr_log, 'w', encoding='utf-8')
 
             self.mcp_process = subprocess.Popen(
-                [python_exe, '-m', 'claude_jsonl_mcp.server'],
+                [python_exe, '-c', 'from claude_jsonl_mcp.server import main; main()'],
                 stdout=subprocess.DEVNULL,
                 stderr=self._stderr_file,
             )
@@ -260,7 +256,7 @@ class BootstrapDaemon:
         try:
             logger.info("Stopping MCP server")
             self.mcp_process.terminate()
-            self.mcp_process.wait(timeout=5)
+            self.mcp_process.wait(timeout=10)
             logger.info("MCP server stopped")
         except subprocess.TimeoutExpired:
             logger.warning("MCP server did not stop gracefully, killing")

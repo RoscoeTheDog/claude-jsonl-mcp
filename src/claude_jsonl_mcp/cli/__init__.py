@@ -7,6 +7,7 @@ from .. import __version__
 app = typer.Typer(
     name="claude-jsonl-mcp",
     help="MCP server for Claude Code session files",
+    no_args_is_help=True,
 )
 
 
