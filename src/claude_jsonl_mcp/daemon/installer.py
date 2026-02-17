@@ -21,7 +21,7 @@ Example:
     >>> installer = get_installer()
     >>> installer.install()
     >>> installer.start()
-    >>> print(installer.status())
+    >>> print(installer.get_state())
     'RUNNING'
 """
 

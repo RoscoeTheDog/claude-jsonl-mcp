@@ -60,7 +60,7 @@ def install(
         installer = _get_installer()
 
         # Check if already installed
-        current_status = installer.status()
+        current_status = installer.get_state()
         if current_status != 'UNKNOWN' and not force:
             typer.echo(f"[!] Service already installed (status: {current_status})")
             typer.echo("    Use --force to reinstall")
@@ -150,7 +150,7 @@ def status(
     """
     try:
         installer = _get_installer()
-        service_status = installer.status()
+        service_status = installer.get_state()
         installed = service_status != 'UNKNOWN'
         running = service_status == 'RUNNING'
 
