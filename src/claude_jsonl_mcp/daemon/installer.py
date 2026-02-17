@@ -160,7 +160,7 @@ class WindowsServiceInstaller(InstallerBase):
             ImportError: If pywin32 is not installed or not on Windows
         """
         from .windows_service import install_service
-        install_service(force=force)
+        install_service()
 
     def uninstall(self) -> None:
         """Uninstall the Windows service.
