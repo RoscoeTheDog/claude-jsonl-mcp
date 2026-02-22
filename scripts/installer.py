@@ -867,6 +867,14 @@ def step_install_service(ctx: InstallerContext, **kwargs) -> None:
     logger.info("Service installed successfully")
     print_ok("Service installed")
 
+    # Set failure recovery actions (belt-and-suspenders with daemon installer)
+    if platform.system() == "Windows":
+        subprocess.run(
+            ["sc", "failure", SERVICE_NAME,
+             "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000"],
+            capture_output=True, text=True,
+        )
+
     # Start service
     print_info("Starting service...")
     result = subprocess.run(
@@ -1031,17 +1039,16 @@ def step_run_tests(ctx: InstallerContext, skip: bool = False, **kwargs) -> None:
             timeout=30,
         )
 
+        # Show verbose test results (PASS/FAIL lines)
+        if result.stdout:
+            for line in result.stdout.splitlines():
+                if "[FAIL]" in line or "[PASS]" in line:
+                    print_info(f"  {line.strip()}")
+
         if result.returncode == 0:
             logger.info("Server tests passed")
             print_ok("Server tests passed")
             return
-
-        # Show failure details
-        if result.stdout:
-            # Extract just the test results
-            for line in result.stdout.splitlines():
-                if "[FAIL]" in line or "[PASS]" in line:
-                    print_info(f"  {line.strip()}")
 
         # Log test failure details
         logger.warning(f"Test attempt {attempt} failed: returncode={result.returncode}")
@@ -1371,14 +1378,13 @@ def interactive_menu() -> tuple[str, dict]:
     print(f"    {Colors.BOLD}2{Colors.RESET}) Reinstall (force recreate venv)")
     print(f"    {Colors.BOLD}3{Colors.RESET}) Uninstall")
     print(f"    {Colors.BOLD}4{Colors.RESET}) Test (verify server is running)")
-    print()
-    print(f"    {Colors.DIM}q) Quit{Colors.RESET}")
+    print(f"    {Colors.BOLD}5{Colors.RESET}) Quit")
     print()
 
     while True:
-        choice = input("  Enter choice [1-4, q]: ").strip().lower()
+        choice = input("  Enter choice [1-5]: ").strip().lower()
 
-        if choice in ("q", "quit", "exit"):
+        if choice in ("5", "q", "quit", "exit"):
             return "quit", {}
         elif choice == "1":
             return "install", _interactive_install_options(force=False)
@@ -1389,7 +1395,7 @@ def interactive_menu() -> tuple[str, dict]:
         elif choice == "4":
             return "test", {"port": DEFAULT_PORT}
         else:
-            print(f"  {Colors.RED}Invalid choice. Please enter 1-4 or q.{Colors.RESET}")
+            print(f"  {Colors.RED}Invalid choice. Please enter 1-5.{Colors.RESET}")
 
 
 def _interactive_install_options(force: bool = False) -> dict:
@@ -1408,19 +1414,22 @@ def _interactive_install_options(force: bool = False) -> dict:
     print("  Installation Options")
     print("  " + "-" * 44)
 
-    # Port selection
+    # Port selection with validation loop
     print()
-    print(f"  Server port [{DEFAULT_PORT}]: ", end="")
-    port_input = input().strip()
-    if port_input:
+    while True:
+        print(f"  Server port [{DEFAULT_PORT}]: ", end="")
+        port_input = input().strip()
+        if not port_input:
+            break  # Use default
         try:
             port = int(port_input)
             if 1024 <= port <= 65535:
                 options["port"] = port
+                break
             else:
-                print(f"  {Colors.YELLOW}Invalid port, using default {DEFAULT_PORT}{Colors.RESET}")
+                print(f"  {Colors.YELLOW}Port must be between 1024 and 65535.{Colors.RESET}")
         except ValueError:
-            print(f"  {Colors.YELLOW}Invalid port, using default {DEFAULT_PORT}{Colors.RESET}")
+            print(f"  {Colors.YELLOW}Please enter a valid port number.{Colors.RESET}")
 
     # Skip tests option
     print()
