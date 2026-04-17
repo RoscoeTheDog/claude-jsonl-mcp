@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse
 from .activity_tracker import SessionActivityTracker, SessionState
 from .config import Settings
 from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
+from .paths import get_claude_projects_dir
 from .session_reader import MessageType, decode_project_path, get_message_content, parse_jsonl_file, encode_project_path
 from .session_monitor import wait_for_activity
 
@@ -125,7 +126,7 @@ def find_session_file(session_id: str) -> Optional[Path]:
     Returns:
         Path to the session file if found, None otherwise
     """
-    claude_dir = Path(os.path.expanduser("~/.claude/projects"))
+    claude_dir = get_claude_projects_dir()
 
     if not claude_dir.exists():
         return None
@@ -531,7 +532,7 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None, max_sessi
         Returns empty result if ~/.claude/projects/ doesn't exist.
         Sessions within each project are sorted by last_modified (newest first).
     """
-    claude_dir = Path(os.path.expanduser("~/.claude/projects"))
+    claude_dir = get_claude_projects_dir()
 
     # Return empty result if directory doesn't exist
     if not claude_dir.exists():
@@ -1626,13 +1627,26 @@ _server_start_time: float = 0.0
 async def _health_handler(request: Request) -> JSONResponse:
     """Handle GET /health requests, returning server health status."""
     from . import __version__
+    from .paths import get_data_dir
 
-    return JSONResponse({
+    health_data = {
         "status": "ok",
         "version": __version__,
         "uptime_seconds": round(time.time() - _server_start_time, 2),
-        "circuit_breaker": {},
-    })
+        "circuit_breaker": None,
+    }
+
+    # Read circuit breaker state if available
+    cb_path = get_data_dir() / "circuit_breaker_state.json"
+    if cb_path.exists():
+        try:
+            cb_data = json.loads(cb_path.read_text(encoding="utf-8"))
+            health_data["circuit_breaker"] = cb_data
+            health_data["status"] = "degraded"
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    return JSONResponse(health_data)
 
 
 def main():
