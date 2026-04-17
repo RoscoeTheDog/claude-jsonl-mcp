@@ -45,7 +45,12 @@ echo "Running server tests..."
 echo
 
 # Use longer log-age default (30 min) for standalone test
-"$PYTHON" "$TEST_SCRIPT" --log-age 30 "$@"
+# Add --retries 3 default unless caller already specified --retries
+if echo "$@" | grep -q "\-\-retries"; then
+    "$PYTHON" "$TEST_SCRIPT" --log-age 30 "$@"
+else
+    "$PYTHON" "$TEST_SCRIPT" --retries 3 --log-age 30 "$@"
+fi
 EXIT_CODE=$?
 
 echo

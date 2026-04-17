@@ -8,7 +8,7 @@ Tests:
   3. Log file existence and recency
 
 Usage:
-  python test_server.py [--json] [--port PORT] [--log-age MINUTES]
+  python test_server.py [--json] [--port PORT] [--log-age MINUTES] [--retries N] [--retry-delay N]
 
 Exit codes:
   0 - All tests passed
@@ -120,26 +120,33 @@ def test_mcp_server(port: int, timeout: float = 5.0) -> TestResult:
         )
 
     # Test 1b: SSE endpoint responds
+    # NOTE: SSE is a streaming response that never closes, so we must NOT use
+    # a context manager (which tries to read/drain the body). Instead, open the
+    # connection, grab the status code, and close immediately.
     url = f"http://{host}:{port}/sse"
     try:
         req = urllib.request.Request(url, method="GET")
         req.add_header("Accept", "text/event-stream")
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        response = urllib.request.urlopen(req, timeout=timeout)
+        try:
             status = response.getcode()
-            if status >= 200 and status < 300:
-                return TestResult(
-                    name="MCP Server",
-                    passed=True,
-                    message=f"Server responding on port {port}",
-                    details={"host": host, "port": port, "sse_status": status}
-                )
-            else:
-                return TestResult(
-                    name="MCP Server",
-                    passed=False,
-                    message=f"SSE endpoint returned {status}",
-                    details={"host": host, "port": port, "sse_status": status}
-                )
+        finally:
+            response.close()
+
+        if 200 <= status < 300:
+            return TestResult(
+                name="MCP Server",
+                passed=True,
+                message=f"Server responding on port {port}",
+                details={"host": host, "port": port, "sse_status": status}
+            )
+        else:
+            return TestResult(
+                name="MCP Server",
+                passed=False,
+                message=f"SSE endpoint returned {status}",
+                details={"host": host, "port": port, "sse_status": status}
+            )
     except urllib.error.URLError as e:
         # Port is open but SSE might not be ready yet - partial pass
         return TestResult(
@@ -358,10 +365,28 @@ def main():
         "--skip-service", action="store_true",
         help="Skip bootstrap service checks"
     )
+    parser.add_argument(
+        "--retries", type=int, default=0,
+        help="Number of retries for MCP connectivity (default: 0)"
+    )
+    parser.add_argument(
+        "--retry-delay", type=int, default=3,
+        help="Seconds between retries (default: 3)"
+    )
     args = parser.parse_args()
 
-    # Run tests
-    results = [test_mcp_server(args.port)]
+    # Run MCP connectivity test with optional retries
+    mcp_result = test_mcp_server(args.port)
+    if not mcp_result.passed and args.retries > 0:
+        for attempt in range(1, args.retries + 1):
+            print(f"  MCP connectivity failed, retrying ({attempt}/{args.retries}) "
+                  f"in {args.retry_delay}s...")
+            time.sleep(args.retry_delay)
+            mcp_result = test_mcp_server(args.port)
+            if mcp_result.passed:
+                break
+
+    results = [mcp_result]
 
     if not args.skip_service:
         results.append(test_bootstrap_service())

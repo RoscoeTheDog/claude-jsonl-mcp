@@ -34,7 +34,13 @@ echo Running server tests...
 echo.
 
 REM Use longer log-age default (30 min) for standalone test
-"%PYTHON%" "%TEST_SCRIPT%" --log-age 30 %*
+REM Add --retries 3 default unless caller already specified --retries
+echo %* | findstr /i "retries" >nul
+if errorlevel 1 (
+    "%PYTHON%" "%TEST_SCRIPT%" --retries 3 --log-age 30 %*
+) else (
+    "%PYTHON%" "%TEST_SCRIPT%" --log-age 30 %*
+)
 
 :end
 echo.

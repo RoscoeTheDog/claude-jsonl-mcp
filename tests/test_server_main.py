@@ -65,11 +65,12 @@ class TestHealthEndpoint:
         assert data["uptime_seconds"] >= 0
 
     def test_health_circuit_breaker_present(self):
-        """GET /health includes circuit_breaker field as a dict."""
+        """GET /health includes circuit_breaker field (None when healthy, dict when degraded)."""
         client = TestClient(_make_health_app())
         data = client.get("/health").json()
         assert "circuit_breaker" in data
-        assert isinstance(data["circuit_breaker"], dict)
+        # None when no CB state file exists, dict when circuit breaker is active
+        assert data["circuit_breaker"] is None or isinstance(data["circuit_breaker"], dict)
 
     def test_health_all_required_fields(self):
         """GET /health contains all four required fields."""
