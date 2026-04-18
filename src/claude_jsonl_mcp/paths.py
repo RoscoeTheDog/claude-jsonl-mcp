@@ -5,12 +5,15 @@ data, logs, and installation directories according to OS conventions.
 """
 
 import os
+import stat
 import sys
 from pathlib import Path
 from typing import Optional
 
 __all__ = [
     'APP_NAME',
+    'SECURE_DIR_MODE',
+    'DEFAULT_DIR_MODE',
     'get_install_dir',
     'get_config_dir',
     'get_logs_dir',
@@ -21,12 +24,31 @@ __all__ = [
     'get_user_dir',
     'get_venv_dir',
     'get_config_file_path',
+    'get_version_file_path',
     'get_user_config_file_path',
     'get_user_logs_dir',
     'get_claude_projects_dir',
+    'ensure_config_dir',
+    'ensure_logs_dir',
+    'ensure_data_dir',
+    'ensure_user_dir',
+    'ensure_venv_dir',
+    'ensure_all_user_dirs',
 ]
 
 APP_NAME = 'claude-jsonl-mcp'
+
+# Permission modes for ensure_*_dir() helpers.
+# SECURE_DIR_MODE (0o700) — owner-only access for paths that may contain
+# secrets (config, user dir).
+# DEFAULT_DIR_MODE (0o755) — world-readable for paths that don't (logs,
+# data, venv).
+SECURE_DIR_MODE = stat.S_IRWXU
+DEFAULT_DIR_MODE = (
+    stat.S_IRWXU
+    | stat.S_IRGRP | stat.S_IXGRP
+    | stat.S_IROTH | stat.S_IXOTH
+)
 
 
 def _get_platform() -> str:
@@ -282,6 +304,18 @@ def get_config_file_path() -> Path:
     return get_config_dir() / 'config.json'
 
 
+def get_version_file_path() -> Path:
+    """Get platform-appropriate VERSION file path.
+
+    The VERSION file holds the installed package version as a single-line
+    semver string. Read/written at install time to support upgrade detection.
+
+    Returns:
+        Path to VERSION file (not created automatically).
+    """
+    return get_install_dir() / 'VERSION'
+
+
 def _get_user_profile_path(username: str) -> Path:
     """Get user profile path via Windows registry (works from LocalSystem).
 
@@ -470,3 +504,82 @@ def get_claude_projects_dir() -> Optional[Path]:
             return profile / '.claude' / 'projects'
 
     return Path(os.path.expanduser('~/.claude/projects'))
+
+
+# ---------------------------------------------------------------------------
+# Directory creators (ensure_*_dir): create with platform-appropriate mode.
+# ---------------------------------------------------------------------------
+
+
+def _ensure_directory(
+    path: Path,
+    mode: Optional[int] = None,
+    secure: bool = False,
+) -> Path:
+    """Create directory if missing and apply permissions on POSIX.
+
+    Idempotent. ``chmod`` is applied only when the directory is freshly
+    created; existing directories are left untouched. ``chmod`` errors are
+    swallowed for filesystem-compatibility.
+
+    Args:
+        path: Target directory.
+        mode: Explicit permission bits. If None, derived from ``secure``.
+        secure: When True, use SECURE_DIR_MODE (0o700); otherwise DEFAULT_DIR_MODE.
+
+    Returns:
+        The same ``path`` for chaining.
+    """
+    if mode is None:
+        mode = SECURE_DIR_MODE if secure else DEFAULT_DIR_MODE
+
+    existed = path.exists()
+    path.mkdir(parents=True, exist_ok=True)
+
+    if not existed and sys.platform != 'win32':
+        try:
+            path.chmod(mode)
+        except OSError:
+            pass
+
+    return path
+
+
+def ensure_config_dir() -> Path:
+    """Ensure config dir exists with secure (0o700) permissions on POSIX."""
+    return _ensure_directory(get_config_dir(), secure=True)
+
+
+def ensure_logs_dir() -> Path:
+    """Ensure logs dir exists with default (0o755) permissions on POSIX."""
+    return _ensure_directory(get_logs_dir(), secure=False)
+
+
+def ensure_data_dir() -> Path:
+    """Ensure data dir exists with default (0o755) permissions on POSIX."""
+    return _ensure_directory(get_data_dir(), secure=False)
+
+
+def ensure_user_dir() -> Path:
+    """Ensure user dir exists with secure (0o700) permissions on POSIX."""
+    return _ensure_directory(get_user_dir(), secure=True)
+
+
+def ensure_venv_dir() -> Path:
+    """Ensure venv dir exists with default (0o755) permissions on POSIX."""
+    return _ensure_directory(get_venv_dir(), secure=False)
+
+
+def ensure_all_user_dirs() -> dict[str, Path]:
+    """Create all user-scoped directories in one call.
+
+    Returns:
+        Mapping of dir name -> created path.
+    """
+    return {
+        'config': ensure_config_dir(),
+        'logs': ensure_logs_dir(),
+        'data': ensure_data_dir(),
+        'user': ensure_user_dir(),
+        'venv': ensure_venv_dir(),
+    }

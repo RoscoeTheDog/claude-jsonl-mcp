@@ -46,7 +46,7 @@ class TestInstallerPy:
 
         # Known stdlib modules that are acceptable
         stdlib_modules = {
-            "argparse", "ctypes", "json", "logging", "os", "platform",
+            "argparse", "ctypes", "datetime", "json", "logging", "os", "platform",
             "shutil", "socket", "subprocess", "sys", "tarfile", "tempfile",
             "textwrap", "time", "traceback", "urllib", "urllib.request",
             "zipfile", "pathlib", "typing", "__future__", "venv",

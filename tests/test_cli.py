@@ -743,7 +743,7 @@ def test_bootstrap_status_json_output(monkeypatch):
     Covers: AC-4.6
     """
     class MockInstaller:
-        def status(self):
+        def get_state(self):
             return 'RUNNING'
 
         def get_service_name(self):
@@ -751,7 +751,7 @@ def test_bootstrap_status_json_output(monkeypatch):
 
     monkeypatch.setattr('claude_jsonl_mcp.cli.bootstrap._get_installer', lambda: MockInstaller())
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.bootstrap.is_user_session_active',
+        'claude_jsonl_mcp.daemon.session_detector.is_user_session_active',
         lambda: True,
         raising=False
     )

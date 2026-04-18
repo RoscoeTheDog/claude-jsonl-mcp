@@ -45,7 +45,7 @@ import traceback
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, NamedTuple, Optional, Tuple
 
 # ============================================================
 # LOGGING SETUP
@@ -76,6 +76,44 @@ logger.info(f"Platform: {platform.platform()}")
 logger.info(f"Script: {__file__}")
 logger.info(f"Log file: {_log_file}")
 logger.info("=" * 60)
+
+
+def _rotate_logs(max_age_days: int = 7) -> None:
+    """Rotate the installer log and purge stale rotated files.
+
+    Renames the active ``installer.log`` to ``installer_{timestamp}.log`` and
+    deletes ``installer_*.log`` / ``installer_*.log.gz`` files older than
+    ``max_age_days``. Best-effort: on Windows the file may be locked by the
+    open ``FileHandler`` and the rename will silently fail.
+    """
+    import datetime
+
+    if not _log_file.exists():
+        return
+
+    log_dir = _log_file.parent
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    rotated = log_dir / f"installer_{ts}.log"
+    try:
+        _log_file.rename(rotated)
+        logger.info(f"Rotated installer log to {rotated.name}")
+    except OSError as e:
+        logger.debug(f"Log rotation skipped (file in use): {e}")
+
+    cutoff = time.time() - (max_age_days * 86400)
+    purged: List[str] = []
+    for pattern in ("installer_*.log", "installer_*.log.gz"):
+        for old in log_dir.glob(pattern):
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink()
+                    purged.append(old.name)
+            except OSError:
+                continue
+    if purged:
+        logger.info(f"Purged {len(purged)} rotated log file(s) older than {max_age_days}d")
+        print_info(f"Purged {len(purged)} old installer log file(s)")
+
 
 # ============================================================
 # APPLICATION CONSTANTS
@@ -142,6 +180,15 @@ def print_info(message: str) -> None:
     """Print info message."""
     logger.debug(message)
     print(f"        {message}")
+
+
+def _print_header(title: str, newline_before: bool = True) -> None:
+    """Print a standard section header with === borders."""
+    if newline_before:
+        print()
+    print("=" * 48)
+    print(f"  {title}")
+    print("=" * 48)
 
 
 # ============================================================
@@ -282,11 +329,23 @@ def get_username() -> str:
     return os.environ.get("USERNAME") or os.environ.get("USER") or "unknown"
 
 
-def get_paths() -> Tuple[Path, Path, Path, Path]:
+class InstallerPaths(NamedTuple):
+    """Platform paths resolved by get_paths().
+
+    Named fields prevent tuple-unpacking fragility: adding/reordering fields
+    cannot silently corrupt positional unpacking at call sites.
+    """
+    shared_dir: Path
+    user_dir: Path
+    venv_path: Path
+    config_dir: Path
+
+
+def get_paths() -> InstallerPaths:
     """Get platform-specific installation paths.
 
     Returns:
-        Tuple of (shared_dir, user_dir, venv_path, config_dir)
+        InstallerPaths with shared_dir, user_dir, venv_path, config_dir.
     """
     if is_windows():
         shared_dir = (
@@ -307,7 +366,12 @@ def get_paths() -> Tuple[Path, Path, Path, Path]:
 
     venv_path = user_dir / "venv"
     config_dir = user_dir / "config"
-    return shared_dir, user_dir, venv_path, config_dir
+    return InstallerPaths(
+        shared_dir=shared_dir,
+        user_dir=user_dir,
+        venv_path=venv_path,
+        config_dir=config_dir,
+    )
 
 
 # ============================================================
@@ -1098,6 +1162,7 @@ def run_installation(
     force: bool = False, port: int = DEFAULT_PORT, skip_tests: bool = False
 ) -> int:
     """Execute all installation steps."""
+    _rotate_logs()
     logger.info(f"run_installation started: force={force}, port={port}, skip_tests={skip_tests}")
     Colors.init()
     ctx = InstallerContext()

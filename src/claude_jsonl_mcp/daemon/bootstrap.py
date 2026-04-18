@@ -235,7 +235,7 @@ class BootstrapDaemon:
             self._stderr_file = open(stderr_log, 'w', encoding='utf-8')
 
             self.mcp_process = subprocess.Popen(
-                [python_exe, '-c', 'from claude_jsonl_mcp.server import main; main()'],
+                [python_exe, '-c', 'from claude_jsonl_mcp.server_entry import main; main()'],
                 stdout=subprocess.DEVNULL,
                 stderr=self._stderr_file,
             )

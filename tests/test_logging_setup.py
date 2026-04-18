@@ -100,10 +100,10 @@ class TestSetupLogging:
         assert log_dir.exists()
 
     def test_log_level_passed_to_handlers(self, tmp_path):
-        """Log level is passed to both handlers."""
+        """Log level is passed to file handler (USL: file at level, console at console_level)."""
         with patch('claude_jsonl_mcp.logging_setup.logger') as mock_logger:
             from claude_jsonl_mcp.logging_setup import setup_logging
-            setup_logging(log_level='DEBUG', log_dir=tmp_path)
+            setup_logging(level='DEBUG', console_level='DEBUG', log_dir=tmp_path)
 
         for call_args in mock_logger.add.call_args_list:
             assert call_args[1].get('level') == 'DEBUG'

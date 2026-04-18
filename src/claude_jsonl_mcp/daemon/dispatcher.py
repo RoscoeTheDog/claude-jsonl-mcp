@@ -367,7 +367,7 @@ class MultiUserDispatcher:
 
         # Find Python executable
         python_exe = self._get_python_executable()
-        cmd = f'"{python_exe}" -c "from claude_jsonl_mcp.server import main; main()"'
+        cmd = f'"{python_exe}" -c "from claude_jsonl_mcp.server_entry import main; main()"'
 
         try:
             # Create environment block for user

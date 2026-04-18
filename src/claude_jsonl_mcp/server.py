@@ -1,5 +1,6 @@
 """FastMCP server for Claude JSONL session files."""
 
+import asyncio
 import json
 import os
 import re
@@ -11,6 +12,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
+
+# Windows: Use WindowsSelectorEventLoopPolicy to prevent ProactorEventLoop
+# issues. Must be set BEFORE importing fastmcp, which interacts with the
+# event loop at import time and hangs with ProactorEventLoop on some versions.
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import anyio
 import uvicorn
@@ -66,17 +73,21 @@ async def lifespan(app):
                 receiver = None
                 _otel_receiver = None
 
-    # Yield control with receiver reference
-    yield {"otel_receiver": receiver}
-
-    # Shutdown: stop OTel receiver if running
-    if receiver is not None:
-        try:
-            await receiver.stop()
-            _otel_receiver = None
-            logger.info("OTel receiver stopped")
-        except Exception as e:
-            logger.error(f"Error stopping OTel receiver: {e}", exc_info=True)
+    try:
+        # Yield control with receiver reference
+        yield {"otel_receiver": receiver}
+    finally:
+        # Shutdown: stop OTel receiver if running
+        if receiver is not None:
+            try:
+                await receiver.stop()
+                _otel_receiver = None
+                logger.info("OTel receiver stopped")
+            except Exception as e:
+                logger.error(f"Error stopping OTel receiver: {e}", exc_info=True)
+        # Always drain log queue at shutdown (even on cancellation)
+        from .logging_setup import drain_logs
+        drain_logs()
 
 
 mcp = FastMCP("claude-jsonl-mcp", lifespan=lifespan)
@@ -1649,44 +1660,18 @@ async def _health_handler(request: Request) -> JSONResponse:
     return JSONResponse(health_data)
 
 
-def main():
-    """Run the MCP server using configured transport.
+def _main_inner() -> None:
+    """Server startup logic (called by server_entry.py's crash wrapper).
 
-    This function is the entry point for the claude-jsonl-mcp server.
-    It starts the FastMCP server with the configured transport type
-    (default: SSE - Server-Sent Events), which allows the daemon to
-    manage the server lifecycle.
-
-    The server exposes 9 MCP tools:
-    - query_session: Query messages from session files
-    - get_session_status: Get quick status overview (batch: session_ids param)
-    - wait_for_activity_tool: Wait for new session activity
-    - get_last_tool_call: Get last tool call and result
-    - validate_dispatch: Validate subagent dispatch (batch: session_ids param)
-    - list_sessions: List recent sessions
-    - search_session: Search message content by substring or regex
-    - get_session_summary: Get structured session overview (batch: session_ids param)
-    - get_user_prompts: Get user messages in order
-
-    Batch support: get_session_status, validate_dispatch, and get_session_summary
-    accept an optional session_ids parameter (list[str], max 20) to query multiple
-    sessions in a single MCP call, reducing N round-trips to 1.
-
-    Configuration:
-        Host, port and transport are loaded from config.json:
-        - daemon.host: Host to bind to (default: 127.0.0.1)
-        - daemon.port: Port to bind to (default: 8422)
-        - daemon.transport: Transport type (default: sse)
-
-    Usage:
-        $ claude-jsonl-mcp
-        $ python -m claude_jsonl_mcp
+    Separated from main() so server_entry.py can wrap just this call
+    without a duplicate entry point. All startup, logging configuration,
+    port pre-flight, and uvicorn launch live here.
     """
     global _server_start_time
     _server_start_time = time.time()
 
     from .config import Settings
-    from .paths import get_logs_dir
+    from .paths import ensure_logs_dir
 
     # Load settings
     settings = Settings()
@@ -1696,15 +1681,13 @@ def main():
 
     # Configure file-based logging so output is captured even when
     # stderr is not visible (e.g., running as a Windows service worker).
-    logs_dir = get_logs_dir()
-    logs_dir.mkdir(parents=True, exist_ok=True)
-    logger.add(
-        logs_dir / "mcp_server.log",
-        rotation="10 MB",
-        retention=3,
-        format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {name}:{function}:{line} | {message}",
-        level="DEBUG",
-        enqueue=True,
+    logs_dir = ensure_logs_dir()
+    from .logging_setup import setup_logging
+    setup_logging(
+        package_name="claude_jsonl_mcp",
+        log_dir=logs_dir,
+        log_file=logs_dir / "mcp_server.log",
+        service_mode=True,
     )
     logger.info(f"Server file logging configured: {logs_dir / 'mcp_server.log'}")
     logger.info(f"Server starting (PID: {os.getpid()})")
@@ -1775,6 +1758,45 @@ def main():
             await server.serve()
 
     anyio.run(_serve)
+
+
+def main() -> None:
+    """Run the MCP server using configured transport.
+
+    This function is the entry point for the claude-jsonl-mcp server.
+    It starts the FastMCP server with the configured transport type
+    (default: SSE - Server-Sent Events), which allows the daemon to
+    manage the server lifecycle.
+
+    For service/daemon context, prefer ``server_entry.main()`` which adds
+    crash protection around import errors that would otherwise be silent.
+
+    The server exposes 9 MCP tools:
+    - query_session: Query messages from session files
+    - get_session_status: Get quick status overview (batch: session_ids param)
+    - wait_for_activity_tool: Wait for new session activity
+    - get_last_tool_call: Get last tool call and result
+    - validate_dispatch: Validate subagent dispatch (batch: session_ids param)
+    - list_sessions: List recent sessions
+    - search_session: Search message content by substring or regex
+    - get_session_summary: Get structured session overview (batch: session_ids param)
+    - get_user_prompts: Get user messages in order
+
+    Batch support: get_session_status, validate_dispatch, and get_session_summary
+    accept an optional session_ids parameter (list[str], max 20) to query multiple
+    sessions in a single MCP call, reducing N round-trips to 1.
+
+    Configuration:
+        Host, port and transport are loaded from config.json:
+        - daemon.host: Host to bind to (default: 127.0.0.1)
+        - daemon.port: Port to bind to (default: 8422)
+        - daemon.transport: Transport type (default: sse)
+
+    Usage:
+        $ claude-jsonl-mcp
+        $ python -m claude_jsonl_mcp
+    """
+    _main_inner()
 
 
 if __name__ == "__main__":

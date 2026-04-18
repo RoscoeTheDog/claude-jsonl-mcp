@@ -45,17 +45,21 @@ UV_DOWNLOAD_URL = "https://github.com/astral-sh/uv/releases/latest/download/uv-x
 
 
 def get_version() -> str:
-    """Get version from package __init__.py."""
+    """Get version from package (__version__.py preferred, __init__.py fallback)."""
     try:
-        # Try to import and get version
         import importlib.util
 
         spec = importlib.util.find_spec(PACKAGE_NAME)
         if spec and spec.origin:
             init_file = Path(spec.origin)
-            for line in init_file.read_text().splitlines():
-                if line.startswith("__version__"):
-                    return line.split("=")[1].strip().strip("\"'")
+            # Prefer dedicated __version__.py if present.
+            version_file = init_file.parent / "__version__.py"
+            candidates = [version_file, init_file] if version_file.exists() else [init_file]
+            for src in candidates:
+                for line in src.read_text().splitlines():
+                    stripped = line.lstrip()
+                    if stripped.startswith("__version__") and "=" in stripped:
+                        return stripped.split("=", 1)[1].strip().strip("\"'")
     except Exception:
         pass
     return "0.0.0"

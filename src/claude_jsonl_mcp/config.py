@@ -102,7 +102,8 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix='CLAUDE_JSONL_MCP_',
-        env_nested_delimiter='__'
+        env_nested_delimiter='__',
+        extra="ignore",
     )
 
     daemon: DaemonConfig = Field(default_factory=DaemonConfig)
