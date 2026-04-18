@@ -1,0 +1,145 @@
+{
+  "pass": 1,
+  "session_id": "665230d5-a314-459a-97b6-31e4adade8cb",
+  "partition": [
+    "usl-logging-setup",
+    "server-logging-wiring",
+    "windows-event-loop-policy",
+    "settings-extra-ignore",
+    "server-main-inner-split",
+    "crash-protected-entry",
+    "paths-ensure-dir-creators",
+    "installer-rotate-logs",
+    "installer-named-tuple-paths",
+    "paths-version-file",
+    "version-module-introduce"
+  ],
+  "edges": [
+    {
+      "source": "server-logging-wiring",
+      "target": "usl-logging-setup",
+      "evidence": "shards/server-logging-wiring.md:28 — C2 emits `from .logging_setup import setup_logging` with service_mode/package_name kwargs; shards/server-logging-wiring.md:45 — C2 emits `from .logging_setup import drain_logs`. Both symbols are absent from current `src/claude_jsonl_mcp/logging_setup.py` (Grep verified, only `setup_logging(log_level, log_dir)` at L13). C1 rewrites logging_setup.py to add `drain_logs` and the richer `setup_logging` signature.",
+      "confidence": "high",
+      "cross_partition": false
+    },
+    {
+      "source": "server-main-inner-split",
+      "target": "server-logging-wiring",
+      "evidence": "shards/server-main-inner-split.md:18 — C5 extracts the body of `main()` (lines 1652-1781) into `_main_inner()`; that body includes the logging configuration block (server.py:L1699-L1709) which C2 rewrites. Both shards mutate overlapping lines of `src/claude_jsonl_mcp/server.py:main` (L1652-L1781 vs L1699-L1709); C5 must capture C2's rewritten form inside `_main_inner()`.",
+      "confidence": "high",
+      "cross_partition": false
+    },
+    {
+      "source": "crash-protected-entry",
+      "target": "server-main-inner-split",
+      "evidence": "shards/crash-protected-entry.md:36 — C6 explicitly states `server_entry.py imports \\`from claude_jsonl_mcp.server import _main_inner\\` (relative import from the same package). This import resolves correctly once C5 (server-main-inner-split) ships _main_inner().` `_main_inner` absent from current server.py (Grep 0 matches per shards/_verification.md:64).",
+      "confidence": "high",
+      "cross_partition": false
+    },
+    {
+      "source": "paths-version-file",
+      "target": "paths-ensure-dir-creators",
+      "evidence": "shards/paths-version-file.md:35 — C10 states `Also add 'get_version_file_path' to __all__.` shards/paths-ensure-dir-creators.md:43 — C7 states `Update __all__ — add the new names to the existing __all__ list (currently lines 12-26).` Both shards modify the same `__all__` list in `src/claude_jsonl_mcp/paths.py`; C10 extends C7's restructured export list.",
+      "confidence": "medium",
+      "cross_partition": false
+    },
+    {
+      "source": "server-logging-wiring",
+      "target": "version-module-introduce",
+      "evidence": "manifest.json declares depends_on=[usl-logging-setup, version-module-introduce] for server-logging-wiring. No direct reference to `__version__` appears in the C2 shard body (shards/server-logging-wiring.md has no `__version__` string). Edge is declared as a sequencing/phase-1 coordination dependency — C11 creates `src/claude_jsonl_mcp/__version__.py` which server.py imports via the package namespace (`from claude_jsonl_mcp import __version__` pattern, cli/__init__.py:5 confirms re-export path).",
+      "confidence": "low",
+      "cross_partition": false
+    },
+    {
+      "source": "windows-event-loop-policy",
+      "target": "version-module-introduce",
+      "evidence": "manifest.json declares depends_on=[version-module-introduce] for windows-event-loop-policy. Shards/windows-event-loop-policy.md body does NOT reference `__version__` — the edge is a declared phase-1 sequencing dependency only. Both shards touch `src/claude_jsonl_mcp/server.py` module-top imports (C3) and `src/claude_jsonl_mcp/__version__.py`/`__init__.py` (C11) respectively.",
+      "confidence": "low",
+      "cross_partition": false
+    },
+    {
+      "source": "server-main-inner-split",
+      "target": "version-module-introduce",
+      "evidence": "manifest.json declares depends_on=[server-logging-wiring, version-module-introduce] for server-main-inner-split. Shard body shards/server-main-inner-split.md does not itself reference `__version__`. Declared as a phase-1 coordination dependency ensuring `__version__` is importable from package root before `_main_inner` split ships.",
+      "confidence": "low",
+      "cross_partition": false
+    },
+    {
+      "source": "server-main-inner-split",
+      "target": "windows-event-loop-policy",
+      "evidence": "shards/server-main-inner-split.md:18 — C5 refactors `main()` (server.py:L1652-L1781); shards/windows-event-loop-policy.md:32 — C3 adds `import asyncio` and event-loop policy guard at module scope (server.py:L1-L30). Both edit the same file `src/claude_jsonl_mcp/server.py`. No symbolic dependency (module-scope policy runs at import time, independent of main()), but line/import ordering must be reconciled at merge time.",
+      "confidence": "medium",
+      "cross_partition": false
+    },
+    {
+      "source": "server-logging-wiring",
+      "target": "windows-event-loop-policy",
+      "evidence": "Both shards modify `src/claude_jsonl_mcp/server.py`. C3 changes lines 1-30 (imports + module-scope policy guard); C2 changes lines 37-80 (lifespan) and 1699-1709 (main logging block). No symbol-level dependency, but shared-file coordination — both are phase-1 and touch the bootstrap section.",
+      "confidence": "medium",
+      "cross_partition": false
+    },
+    {
+      "source": "crash-protected-entry",
+      "target": "usl-logging-setup",
+      "evidence": "shards/crash-protected-entry.md:40 — C6 notes `any crash during server startup writes a UTC-timestamped crash record to logs/crash.log with full traceback, even when loguru sinks are not yet configured.` The crash-log path reasoning assumes loguru is the logger (wired by C1/C2). Transitive through C5→C2→C1. Soft edge; C6 itself is stdlib-only for crash writes, so functional coupling is weak.",
+      "confidence": "low",
+      "cross_partition": false
+    },
+    {
+      "source": "crash-protected-entry",
+      "target": "paths-ensure-dir-creators",
+      "evidence": "shards/crash-protected-entry.md:24 — C6's `_get_crash_log_path()` is `stdlib-only (no package imports) best-effort crash log path resolver. Uses raw os.environ and platform detection to locate the platform-appropriate logs directory. Works even if paths.py itself fails to import.` Explicitly independent of `paths.py` / `ensure_logs_dir()`. No runtime edge, but conceptual alignment with C7's logs-dir placement.",
+      "confidence": "low",
+      "cross_partition": false
+    },
+    {
+      "source": "installer-rotate-logs",
+      "target": "installer-named-tuple-paths",
+      "evidence": "Both shards modify `scripts/installer.py`. C8 inserts `_rotate_logs()` after logging-setup block (~L85) and calls it from `run_installation()` at L1097. C9 inserts `InstallerPaths` NamedTuple after `InstallerContext` (~L210) and `_print_header()` in printing utilities (~L95). No symbolic overlap; purely shared-file coordination.",
+      "confidence": "medium",
+      "cross_partition": false
+    }
+  ],
+  "blind_spots_resolved": [
+    {
+      "slug": "server-main-inner-split",
+      "original": "Callers of server.main() via CLI or bootstrap that would be unaffected since main() wrapper is preserved",
+      "resolution": "Verified callers: `src/claude_jsonl_mcp/cli/__init__.py` imports `__version__` only, does NOT invoke `server.main()`. CLI subcommands (quick-install, uninstall, bootstrap, daemon, config, setup, hooks) are registered at cli/__init__.py:20-57; none call `server.main()` directly. `scripts/configure_claude_code.py:21` imports `get_config_file_path` only. Conclusion: `main()` thin-wrapper preservation is sufficient; no call-site updates required.",
+      "evidence": "src/claude_jsonl_mcp/cli/__init__.py:1-60 + scripts/configure_claude_code.py:21"
+    },
+    {
+      "slug": "crash-protected-entry",
+      "original": "Bootstrap / dispatcher call sites that must be updated to use server_entry.main() instead of server.main()",
+      "resolution": "Partially resolved: `src/claude_jsonl_mcp/daemon/bootstrap.py` and `src/claude_jsonl_mcp/daemon/windows_service.py` are the two launch paths per shards/_verification.md:93-94. Neither file was inspected for actual invocation syntax in this pass. The shard itself provides the required transition command (`python -c \"from claude_jsonl_mcp.server_entry import main; main()\"`), but the per-file patch site is not enumerated.",
+      "evidence": "shards/_verification.md:93-94 + shards/crash-protected-entry.md:30-33"
+    }
+  ],
+  "new_blind_spots": [
+    {
+      "description": "C2's rewritten `main()` call site `setup_logging(package_name=\"claude_jsonl_mcp\", log_dir=logs_dir, service_mode=True)` must be emitted INSIDE `_main_inner()` body after C5 extracts it. If C5 ships a snapshot of main() taken BEFORE C2's rewrite, the inline `logger.add(...)` block survives and `drain_logs()` has no matching configured logger.",
+      "related_slugs": ["server-main-inner-split", "server-logging-wiring"],
+      "reason": "Ordering-sensitive edit collision on overlapping lines (server.py:1699-1709 ⊂ 1652-1781). Phase-1 (C2) must land before phase-2 (C5); manifest declares this via C5.depends_on=[server-logging-wiring], but implementation agents must honor the order."
+    },
+    {
+      "description": "C11's re-export pattern `from .__version__ import __version__` in `__init__.py` may interact with C6's `server_entry.py` which is intentionally stdlib-only for crash resilience. If `server_entry.py` ever imports from the package root (beyond the already-documented `from claude_jsonl_mcp.server import _main_inner`), an error in `__version__.py` would propagate into the crash handler itself.",
+      "related_slugs": ["crash-protected-entry", "version-module-introduce"],
+      "reason": "C6 shard body explicitly states `server_entry.py imports from claude_jsonl_mcp.server import _main_inner` — the import goes through the package `__init__.py`, which after C11 runs `from .__version__ import __version__` at import time. A malformed `__version__.py` breaks the crash-protected entry before the try/except can engage."
+    },
+    {
+      "description": "C7's `ensure_logs_dir()` is intended to replace `logs_dir.mkdir(parents=True, exist_ok=True)` at server.py:1700 (per C7 verification step 4), but C2 also rewrites the logging block around the same line. Coordination required so that the `logs_dir = ...` expression fed into `setup_logging(log_dir=logs_dir, ...)` comes from `ensure_logs_dir()` rather than the raw getter + ad-hoc mkdir.",
+      "related_slugs": ["paths-ensure-dir-creators", "server-logging-wiring"],
+      "reason": "Both C2 and C7's implementation step 4 target server.py:~L1700; not declared as a dependency in manifest (C2.depends_on does not list C7, and C7.depends_on=[]). Edit at this line may double-apply or drop the ensure_logs_dir upgrade."
+    },
+    {
+      "description": "C9's migration of callers from positional tuple unpacking to named `InstallerPaths` field access is not enumerated — the shard acknowledges `Callers that currently unpack a plain tuple positionally should be migrated to named field access` but does not list them.",
+      "related_slugs": ["installer-named-tuple-paths"],
+      "reason": "shards/installer-named-tuple-paths.md blind_spots entry already flags this. Call sites of `get_paths()` in scripts/installer.py (1666 lines) were not grep-audited in this validation pass."
+    }
+  ],
+  "summary": {
+    "edges_high_confidence": 3,
+    "edges_medium_confidence": 4,
+    "blind_spots_resolved": 2,
+    "new_blind_spots": 4
+  }
+}

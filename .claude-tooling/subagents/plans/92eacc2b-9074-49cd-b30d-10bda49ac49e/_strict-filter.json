@@ -1,0 +1,57 @@
+{
+  "filter_version": "1.0",
+  "original_error_count": 8,
+  "suppressed_count": 6,
+  "remaining_count": 2,
+  "shards": [
+    {
+      "shard_slug": "crash-protected-entry",
+      "display_id": "C6",
+      "real_gaps": [],
+      "false_positives": [
+        {"ident": "logs/crash.log", "reason": "runtime output path referenced in prose describing where the new function writes crash records and in a verification step; not a source artifact the shard must prove exists"}
+      ],
+      "uncertain": []
+    },
+    {
+      "shard_slug": "paths-version-file",
+      "display_id": "C10",
+      "real_gaps": [],
+      "false_positives": [
+        {"ident": "~/.local/bin/claude-jsonl-mcp/VERSION", "reason": "expected-return-value literal shown in a verification step (\"confirm it returns ...\") on Linux; a runtime path value, not a source code file to cite in origins"}
+      ],
+      "uncertain": []
+    },
+    {
+      "shard_slug": "server-logging-wiring",
+      "display_id": "C2",
+      "real_gaps": [],
+      "false_positives": [
+        {"ident": "logs/mcp_server.log", "reason": "runtime log file path appearing as a literal inside the quoted logger.add(...) snippet and in verification prose; not a source artifact to verify"}
+      ],
+      "uncertain": []
+    },
+    {
+      "shard_slug": "usl-logging-setup",
+      "display_id": "C1",
+      "real_gaps": [],
+      "false_positives": [
+        {"ident": "logs/mcp_server.log", "reason": "runtime output path mentioned only in verification prose (\"confirm logs/mcp_server.log has JSONL records\"), not a source code artifact to cite in origins"}
+      ],
+      "uncertain": []
+    },
+    {
+      "shard_slug": "version-module-introduce",
+      "display_id": "C11",
+      "real_gaps": [
+        {"ident": "scripts/build_installer.py", "reason": "real file exists at scripts/build_installer.py in the project; subagent cited it as a concrete consumer of __version__ but did not add it to the origins table (bookkeeping gap)"},
+        {"ident": "scripts/build_installer.py:58", "reason": "specific file:line citation of a real existing file claiming __version__ is read there; origins table contains no Read/Grep entry establishing this line"}
+      ],
+      "false_positives": [
+        {"ident": "X.py", "reason": "generic placeholder / metavariable used only in the pedagogical phrase \"G1 resolves 'from . import X' by looking for 'X.py'\"; not a real source file"},
+        {"ident": "src/claude_jsonl_mcp/__version__.py", "reason": "self-referential to the shard's own `file:` frontmatter target (new file being created); shards are not required to cite their own target in origins"}
+      ],
+      "uncertain": []
+    }
+  ]
+}

@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "session_id": "",
+  "created": "2026-04-17T15:57:18Z",
+  "updated": "2026-04-17T23:25:44Z",
+  "schema_version": "2.0",
+  "title": "Sync claude-jsonl-mcp infra layer with upstream daemon-service template",
+  "description": "Sync claude-jsonl-mcp infra layer with upstream daemon-service template",
+  "next_display_id": 12,
+  "changes": {
+    "crash-protected-entry": {
+      "display_id": "C6",
+      "file": "src/claude_jsonl_mcp/server_entry.py",
+      "lines": "~L1-L96",
+      "phase": 2,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [
+        "server-main-inner-split"
+      ],
+      "depended_by": [],
+      "shared_files": [
+        "src/claude_jsonl_mcp/server_entry.py"
+      ],
+      "blind_spots": [
+        "Bootstrap / dispatcher call sites that must be updated to use server_entry.main() instead of server.main()"
+      ],
+      "priority": "medium",
+      "finding_status": "missing",
+      "content_hash": "f53a0ca9dcc522f0c103286187219165",
+      "word_count": 524
+    },
+    "installer-named-tuple-paths": {
+      "display_id": "C9",
+      "file": "scripts/installer.py",
+      "lines": "L162-L310",
+      "phase": 3,
+      "status": "unchanged",
+      "confidence": "medium",
+      "depends_on": [],
+      "depended_by": [],
+      "shared_files": [
+        "scripts/installer.py"
+      ],
+      "blind_spots": [
+        "All call sites of InstallerContext path fields would need to be audited for correctness"
+      ],
+      "priority": "low",
+      "finding_status": "missing",
+      "content_hash": "e60837b28b4a0f7787ddc3a0aac22c5b",
+      "word_count": 387
+    },
+    "installer-rotate-logs": {
+      "display_id": "C8",
+      "file": "scripts/installer.py",
+      "lines": "~L50-L85",
+      "phase": 2,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [],
+      "depended_by": [],
+      "shared_files": [
+        "scripts/installer.py"
+      ],
+      "blind_spots": [],
+      "priority": "medium",
+      "finding_status": "missing",
+      "content_hash": "ea19db72cb962acb374af585e6fd0991",
+      "word_count": 393
+    },
+    "paths-ensure-dir-creators": {
+      "display_id": "C7",
+      "file": "src/claude_jsonl_mcp/paths.py",
+      "lines": "L1-L28",
+      "phase": 2,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [],
+      "depended_by": [
+        "paths-version-file"
+      ],
+      "shared_files": [
+        "src/claude_jsonl_mcp/paths.py"
+      ],
+      "blind_spots": [],
+      "priority": "medium",
+      "finding_status": "partial",
+      "content_hash": "94f864e55cc153ebb78a241f18bf7960",
+      "word_count": 504
+    },
+    "paths-version-file": {
+      "display_id": "C10",
+      "file": "src/claude_jsonl_mcp/paths.py",
+      "lines": "~L280-L285",
+      "phase": 3,
+      "status": "unchanged",
+      "confidence": "medium",
+      "depends_on": [
+        "paths-ensure-dir-creators"
+      ],
+      "depended_by": [],
+      "shared_files": [
+        "src/claude_jsonl_mcp/paths.py"
+      ],
+      "blind_spots": [
+        "Companion version_file.py snippet from template is not adopted here; caller must implement version read/write"
+      ],
+      "priority": "low",
+      "finding_status": "missing",
+      "content_hash": "489561e1e90643b88be82f2d43570dc9",
+      "word_count": 294
+    },
+    "server-logging-wiring": {
+      "display_id": "C2",
+      "file": "src/claude_jsonl_mcp/server.py",
+      "lines": "L37-L80 (lifespan), L1699-L1709 (main)",
+      "phase": 1,
+      "status": "MODIFIED",
+      "confidence": "high",
+      "depends_on": [
+        "usl-logging-setup",
+        "version-module-introduce"
+      ],
+      "depended_by": [
+        "server-main-inner-split"
+      ],
+      "shared_files": [
+        "src/claude_jsonl_mcp/server.py",
+        "src/claude_jsonl_mcp/logging_setup.py"
+      ],
+      "blind_spots": [],
+      "priority": "high",
+      "finding_status": "diverged",
+      "content_hash": "bf9ee8ce6d733b813896c7985971b45b",
+      "word_count": 673
+    },
+    "server-main-inner-split": {
+      "display_id": "C5",
+      "file": "src/claude_jsonl_mcp/server.py",
+      "lines": "L1652-L1781",
+      "phase": 2,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [
+        "server-logging-wiring",
+        "version-module-introduce"
+      ],
+      "depended_by": [
+        "crash-protected-entry"
+      ],
+      "shared_files": [
+        "src/claude_jsonl_mcp/server.py"
+      ],
+      "blind_spots": [
+        "Callers of server.main() via CLI or bootstrap that would be unaffected since main() wrapper is preserved"
+      ],
+      "priority": "medium",
+      "finding_status": "missing",
+      "content_hash": "229a1846b775c4a833cc7b72f65a7073",
+      "word_count": 370
+    },
+    "settings-extra-ignore": {
+      "display_id": "C4",
+      "file": "src/claude_jsonl_mcp/config.py",
+      "lines": "L103-L106",
+      "phase": 1,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [],
+      "depended_by": [],
+      "shared_files": [
+        "src/claude_jsonl_mcp/config.py"
+      ],
+      "blind_spots": [],
+      "priority": "medium",
+      "finding_status": "partial",
+      "content_hash": "e93a0901c7a4209ae24537dcba7e0298",
+      "word_count": 353
+    },
+    "usl-logging-setup": {
+      "display_id": "C1",
+      "file": "src/claude_jsonl_mcp/logging_setup.py",
+      "lines": "L1-74",
+      "phase": 1,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [],
+      "depended_by": [
+        "server-logging-wiring"
+      ],
+      "shared_files": [
+        "src/claude_jsonl_mcp/logging_setup.py"
+      ],
+      "blind_spots": [],
+      "priority": "high",
+      "finding_status": "diverged",
+      "content_hash": "256bac8aa368fa9cf9d2e55bb57ac848",
+      "word_count": 548
+    },
+    "version-module-introduce": {
+      "display_id": "C11",
+      "file": "src/claude_jsonl_mcp/__version__.py",
+      "lines": "~L1-L2",
+      "phase": 1,
+      "status": "unchanged",
+      "confidence": "high",
+      "depends_on": [],
+      "depended_by": [
+        "server-logging-wiring",
+        "server-main-inner-split",
+        "windows-event-loop-policy"
+      ],
+      "shared_files": [
+        "src/claude_jsonl_mcp/__version__.py",
+        "src/claude_jsonl_mcp/__init__.py"
+      ],
+      "blind_spots": [],
+      "priority": "high",
+      "finding_status": "new",
+      "content_hash": "220f230055f54ebccfe5816563be9a39",
+      "word_count": 412
+    },
+    "windows-event-loop-policy": {
+      "display_id": "C3",
+      "file": "src/claude_jsonl_mcp/server.py",
+      "lines": "L1-L30",
+      "phase": 1,
+      "status": "MODIFIED",
+      "confidence": "high",
+      "depends_on": [
+        "version-module-introduce"
+      ],
+      "depended_by": [],
+      "shared_files": [
+        "src/claude_jsonl_mcp/server.py"
+      ],
+      "blind_spots": [],
+      "priority": "high",
+      "finding_status": "missing",
+      "content_hash": "38241e357d03db7a4e30136f5c87de10",
+      "word_count": 517
+    }
+  },
+  "shared_file_index": {
+    "src/claude_jsonl_mcp/server_entry.py": [
+      "crash-protected-entry"
+    ],
+    "scripts/installer.py": [
+      "installer-named-tuple-paths",
+      "installer-rotate-logs"
+    ],
+    "src/claude_jsonl_mcp/paths.py": [
+      "paths-ensure-dir-creators",
+      "paths-version-file"
+    ],
+    "src/claude_jsonl_mcp/server.py": [
+      "server-logging-wiring",
+      "server-main-inner-split",
+      "windows-event-loop-policy"
+    ],
+    "src/claude_jsonl_mcp/logging_setup.py": [
+      "server-logging-wiring",
+      "usl-logging-setup"
+    ],
+    "src/claude_jsonl_mcp/config.py": [
+      "settings-extra-ignore"
+    ],
+    "src/claude_jsonl_mcp/__version__.py": [
+      "version-module-introduce"
+    ],
+    "src/claude_jsonl_mcp/__init__.py": [
+      "version-module-introduce"
+    ]
+  },
+  "dependency_validation": {
+    "status": "pending",
+    "completed_at": null,
+    "passes": 0,
+    "edges_found": 0,
+    "blind_spots_resolved": 0
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "captured_at": "2026-04-18T00:51:13Z",
+  "project_root": "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp",
+  "git": {
+    "is_repo": true,
+    "head_sha": "399b23cf6c0094cb14d800cb56a7f86a9322f164",
+    "head_sha_short": "399b23c",
+    "branch": "dev",
+    "dirty": false,
+    "untracked_count": 1,
+    "dirty_files": [
+      ".claude-tooling/"
+    ]
+  },
+  "version_files": {
+    "VERSION": {
+      "exists": true,
+      "content": "0.1.0"
+    }
+  }
+}

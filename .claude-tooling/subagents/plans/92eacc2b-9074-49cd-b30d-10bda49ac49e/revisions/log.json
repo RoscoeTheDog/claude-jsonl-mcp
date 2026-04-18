@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "head_revision": 3,
+  "revisions": [
+    {
+      "revision": 1,
+      "dir": "rev-001",
+      "timestamp": "2026-04-17T07:17:44Z",
+      "trigger": "refinement",
+      "feedback_summary": "fix origins-table gaps and make __version__.py creation explicit",
+      "shard_slugs": [
+        "crash-protected-entry",
+        "installer-named-tuple-paths",
+        "installer-rotate-logs",
+        "paths-ensure-dir-creators",
+        "paths-version-file",
+        "server-logging-wiring",
+        "server-main-inner-split",
+        "settings-extra-ignore",
+        "usl-logging-setup",
+        "windows-event-loop-policy"
+      ],
+      "shard_count": 10,
+      "display_id_range": "C1-C10",
+      "content_hashes": {
+        "crash-protected-entry": "4651342e4bce8f6699edbf2d4204c2f1",
+        "installer-named-tuple-paths": "e60837b28b4a0f7787ddc3a0aac22c5b",
+        "installer-rotate-logs": "ea19db72cb962acb374af585e6fd0991",
+        "paths-ensure-dir-creators": "5c8f09cb66343b196cd31a1b43dc2fdb",
+        "paths-version-file": "489561e1e90643b88be82f2d43570dc9",
+        "server-logging-wiring": "e5c2df49717171d5d1e85cc7a38122a4",
+        "server-main-inner-split": "229a1846b775c4a833cc7b72f65a7073",
+        "settings-extra-ignore": "e93a0901c7a4209ae24537dcba7e0298",
+        "usl-logging-setup": "256bac8aa368fa9cf9d2e55bb57ac848",
+        "windows-event-loop-policy": "f4440e022eb436caaf41b66637a99b08"
+      },
+      "changes_from_previous": {
+        "modified": [],
+        "added": [
+          "crash-protected-entry",
+          "installer-named-tuple-paths",
+          "installer-rotate-logs",
+          "paths-ensure-dir-creators",
+          "paths-version-file",
+          "server-logging-wiring",
+          "server-main-inner-split",
+          "settings-extra-ignore",
+          "usl-logging-setup",
+          "windows-event-loop-policy"
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "revision": 2,
+      "dir": "rev-002",
+      "timestamp": "2026-04-17T23:16:30Z",
+      "trigger": "refinement",
+      "feedback_summary": "fix C2 lifespan try-finally restructure and C3 import asyncio per template",
+      "shard_slugs": [
+        "crash-protected-entry",
+        "installer-named-tuple-paths",
+        "installer-rotate-logs",
+        "paths-ensure-dir-creators",
+        "paths-version-file",
+        "server-logging-wiring",
+        "server-main-inner-split",
+        "settings-extra-ignore",
+        "usl-logging-setup",
+        "version-module-introduce",
+        "windows-event-loop-policy"
+      ],
+      "shard_count": 11,
+      "display_id_range": "C1-C11",
+      "content_hashes": {
+        "crash-protected-entry": "f53a0ca9dcc522f0c103286187219165",
+        "installer-named-tuple-paths": "e60837b28b4a0f7787ddc3a0aac22c5b",
+        "installer-rotate-logs": "ea19db72cb962acb374af585e6fd0991",
+        "paths-ensure-dir-creators": "94f864e55cc153ebb78a241f18bf7960",
+        "paths-version-file": "489561e1e90643b88be82f2d43570dc9",
+        "server-logging-wiring": "e5c2df49717171d5d1e85cc7a38122a4",
+        "server-main-inner-split": "229a1846b775c4a833cc7b72f65a7073",
+        "settings-extra-ignore": "e93a0901c7a4209ae24537dcba7e0298",
+        "usl-logging-setup": "256bac8aa368fa9cf9d2e55bb57ac848",
+        "version-module-introduce": "220f230055f54ebccfe5816563be9a39",
+        "windows-event-loop-policy": "f4440e022eb436caaf41b66637a99b08"
+      },
+      "changes_from_previous": {
+        "modified": [
+          "crash-protected-entry",
+          "paths-ensure-dir-creators"
+        ],
+        "added": [
+          "version-module-introduce"
+        ],
+        "dropped": []
+      }
+    },
+    {
+      "revision": 3,
+      "dir": "rev-003",
+      "timestamp": "2026-04-17T23:44:50Z",
+      "trigger": "refinement",
+      "feedback_summary": "rewrite C8 for installer.log path; C9 origin fix",
+      "shard_slugs": [
+        "crash-protected-entry",
+        "installer-named-tuple-paths",
+        "installer-rotate-logs",
+        "paths-ensure-dir-creators",
+        "paths-version-file",
+        "server-logging-wiring",
+        "server-main-inner-split",
+        "settings-extra-ignore",
+        "usl-logging-setup",
+        "version-module-introduce",
+        "windows-event-loop-policy"
+      ],
+      "shard_count": 11,
+      "display_id_range": "C1-C11",
+      "content_hashes": {
+        "crash-protected-entry": "f53a0ca9dcc522f0c103286187219165",
+        "installer-named-tuple-paths": "e60837b28b4a0f7787ddc3a0aac22c5b",
+        "installer-rotate-logs": "ea19db72cb962acb374af585e6fd0991",
+        "paths-ensure-dir-creators": "94f864e55cc153ebb78a241f18bf7960",
+        "paths-version-file": "489561e1e90643b88be82f2d43570dc9",
+        "server-logging-wiring": "bf9ee8ce6d733b813896c7985971b45b",
+        "server-main-inner-split": "229a1846b775c4a833cc7b72f65a7073",
+        "settings-extra-ignore": "e93a0901c7a4209ae24537dcba7e0298",
+        "usl-logging-setup": "256bac8aa368fa9cf9d2e55bb57ac848",
+        "version-module-introduce": "220f230055f54ebccfe5816563be9a39",
+        "windows-event-loop-policy": "38241e357d03db7a4e30136f5c87de10"
+      },
+      "changes_from_previous": {
+        "modified": [
+          "server-logging-wiring",
+          "windows-event-loop-policy"
+        ],
+        "added": [],
+        "dropped": []
+      }
+    }
+  ]
+}
