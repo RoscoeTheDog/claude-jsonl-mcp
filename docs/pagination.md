@@ -147,3 +147,27 @@ agent actually wants to see its own writes appear, switch to
 
 This is a clean break introduced in v0.2.0 -- there is no compatibility
 shim. Agents that need backward compatibility should pin to v0.1.x.
+
+## v0.3.0 changes (polish pass)
+
+Additional breaking changes layered on top of v0.2:
+
+| Old (v0.2) | New (v0.3) |
+|-----------|------------|
+| `get_last_tool_call(session_file: str)` | `get_last_tool_call(session_id: str, project_path: Optional[str] = None)` -- interface normalized to match the other tools |
+| `wait_for_activity_tool(session_path: str)` | `wait_for_activity_tool(session_id: str, project_path: Optional[str] = None, ...)` -- same |
+| `list_sessions(max_sessions=N)` grouped response: `{total_projects, total_sessions, projects: {path: {encoded_dir, sessions: [...]}}}` | `list_sessions(limit=N, cursor=...)` flat response: `{sessions: [{session_id, project_path, encoded_dir, ...}], page_info}` -- clients that want per-project grouping regroup client-side |
+
+Non-breaking additions in v0.3:
+
+- `max_message_bytes` parameter (default 65536 = 64 KB) on
+  `query_session` and `search_session`. Only applied when
+  `format="full"`. Oversized `content` is replaced with a sentinel:
+  `{"_truncated": true, "_preview": str, "_original_bytes": int}`.
+  Pass `max_message_bytes=None` to disable -- useful for drilling into
+  a specific match with `cursor=match_cursor, limit=1`.
+- `get_session_summary` in batch mode defaults `array_limit=10`
+  (down from 50 in single mode). Pass an explicit integer to override.
+- `validate_dispatch` docstring documents the
+  `file_state.size_bytes` -> `query_session(cursor=..., mode="live")`
+  pattern for fetching just-delivered messages.

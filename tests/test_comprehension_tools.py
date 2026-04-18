@@ -561,6 +561,87 @@ class TestGetSessionSummary:
         with pytest.raises(ValueError, match="Invalid include"):
             self._summarize(build_session(), include=["bogus_section"])
 
+    def test_batch_mode_auto_lowers_array_limit(self):
+        """In batch mode, default array_limit drops from 50 to 10 to
+        protect against response-size multiplication."""
+        session_file = create_test_session(build_session())
+        import claude_jsonl_mcp.server as srv
+        original = srv.find_session_file
+        srv.find_session_file = lambda sid: session_file
+        try:
+            # Build a session with 15 modified files so we can see clipping.
+            # (build_session produces 2; we need a synthetic case.)
+            # Simpler: assert that the default behavior in batch mode
+            # produces a response where truncation uses the batch cap.
+            # We craft a session with > 10 user_prompts by reusing the
+            # fixture 6 times (12 prompts total).
+            large_messages = []
+            for i in range(6):
+                large_messages.extend(build_session())
+            big_file = create_test_session(large_messages)
+            srv.find_session_file = lambda sid: big_file
+            try:
+                # Batch mode with default array_limit -> should cap at 10
+                result = get_session_summary(
+                    session_ids=["s1"],
+                    include=["user_prompts"],
+                )
+                prompts = result["results"]["s1"]["user_prompts"]
+                # total is 12 (6 x 2), batch default cap is 10
+                assert prompts["total"] == 12
+                assert len(prompts["items"]) == 10
+                assert prompts["truncated"] is True
+            finally:
+                big_file.unlink()
+        finally:
+            srv.find_session_file = original
+            session_file.unlink()
+
+    def test_batch_mode_explicit_limit_honored(self):
+        """Explicit array_limit in batch mode overrides the auto cap."""
+        large_messages = []
+        for i in range(6):
+            large_messages.extend(build_session())
+        session_file = create_test_session(large_messages)
+        import claude_jsonl_mcp.server as srv
+        original = srv.find_session_file
+        srv.find_session_file = lambda sid: session_file
+        try:
+            result = get_session_summary(
+                session_ids=["s1"],
+                include=["user_prompts"],
+                array_limit=50,
+            )
+            prompts = result["results"]["s1"]["user_prompts"]
+            # All 12 fit within explicit 50
+            assert len(prompts["items"]) == 12
+            assert prompts["truncated"] is False
+        finally:
+            srv.find_session_file = original
+            session_file.unlink()
+
+    def test_single_mode_default_array_limit_is_50(self):
+        """Single mode retains the generous 50 cap by default."""
+        large_messages = []
+        for i in range(6):
+            large_messages.extend(build_session())
+        session_file = create_test_session(large_messages)
+        import claude_jsonl_mcp.server as srv
+        original = srv.find_session_file
+        srv.find_session_file = lambda sid: session_file
+        try:
+            result = get_session_summary(
+                session_id="test",
+                include=["user_prompts"],
+            )
+            prompts = result["user_prompts"]
+            # Single mode default of 50 accommodates all 12
+            assert len(prompts["items"]) == 12
+            assert prompts["truncated"] is False
+        finally:
+            srv.find_session_file = original
+            session_file.unlink()
+
 
 # ========== get_user_prompts tests ==========
 

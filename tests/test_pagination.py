@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from claude_jsonl_mcp.pagination import (
+    DEFAULT_MAX_MESSAGE_BYTES,
     DEFAULT_PAGE_LIMIT_BYTES,
     DEFAULT_PAGE_LIMIT_MESSAGES,
     FileState,
@@ -287,3 +288,83 @@ def test_offsets_skip_filtered_records(tmp_path):
             f.seek(off)
             line = f.readline()
         assert json.loads(line)["i"] == expected_i
+
+
+# ---------------------------------------------------------------------------
+# Per-message byte cap (format=full safety)
+# ---------------------------------------------------------------------------
+
+
+def _big_record(i: int, payload_size: int) -> dict:
+    return {"i": i, "type": "user", "content": "x" * payload_size}
+
+
+class TestMaxMessageBytes:
+    def test_large_message_truncated_with_sentinel(self, tmp_path):
+        p = tmp_path / "big.jsonl"
+        _write_jsonl(p, [_big_record(0, 200_000)])
+        page = read_page(p, limit=10, apply_message_cap=True, max_message_bytes=10_000)
+        msg = page.messages[0]
+        assert isinstance(msg["content"], dict)
+        assert msg["content"]["_truncated"] is True
+        assert msg["content"]["_original_bytes"] >= 200_000
+        assert len(msg["content"]["_preview"]) <= 10_000
+
+    def test_cap_none_returns_full_content(self, tmp_path):
+        p = tmp_path / "big.jsonl"
+        _write_jsonl(p, [_big_record(0, 50_000)])
+        page = read_page(p, limit=10, apply_message_cap=True, max_message_bytes=None)
+        msg = page.messages[0]
+        # Content untouched -- a plain string of length 50_000.
+        assert isinstance(msg["content"], str)
+        assert len(msg["content"]) == 50_000
+
+    def test_cap_disabled_by_default(self, tmp_path):
+        """apply_message_cap=False (default) skips truncation entirely."""
+        p = tmp_path / "big.jsonl"
+        _write_jsonl(p, [_big_record(0, 100_000)])
+        page = read_page(p, limit=10, max_message_bytes=1_000)
+        # apply_message_cap defaults to False -- content must be untouched.
+        msg = page.messages[0]
+        assert isinstance(msg["content"], str)
+        assert len(msg["content"]) == 100_000
+
+    def test_cursor_lands_at_next_message_after_truncation(self, tmp_path):
+        """Truncation preserves forward cursor progress."""
+        p = tmp_path / "mixed.jsonl"
+        _write_jsonl(p, [
+            _big_record(0, 80_000),
+            _record(1),
+            _record(2),
+        ])
+        page = read_page(
+            p, limit=10, apply_message_cap=True, max_message_bytes=5_000,
+            byte_limit=1_000_000,
+        )
+        # All three records returned; first is truncated, others pass through.
+        assert len(page.messages) == 3
+        assert page.messages[0]["content"]["_truncated"] is True
+        assert page.messages[1]["i"] == 1
+        assert page.messages[2]["i"] == 2
+
+    def test_multiple_truncated_in_one_page(self, tmp_path):
+        p = tmp_path / "several.jsonl"
+        _write_jsonl(p, [_big_record(i, 30_000) for i in range(3)])
+        page = read_page(
+            p, limit=10, apply_message_cap=True, max_message_bytes=5_000,
+            byte_limit=1_000_000,
+        )
+        assert len(page.messages) == 3
+        for m in page.messages:
+            assert m["content"]["_truncated"] is True
+
+    def test_small_messages_unaffected_by_cap(self, tmp_path):
+        p = tmp_path / "small.jsonl"
+        _write_jsonl(p, [_record(i) for i in range(5)])
+        page = read_page(p, limit=10, apply_message_cap=True, max_message_bytes=1_000)
+        for m in page.messages:
+            # Untouched passthrough -- content was never a truncation target.
+            assert "_truncated" not in (m.get("content") or {})
+
+    def test_default_cap_constant_sane(self):
+        assert DEFAULT_MAX_MESSAGE_BYTES >= 16 * 1024

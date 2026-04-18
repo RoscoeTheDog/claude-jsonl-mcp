@@ -33,6 +33,17 @@ def create_test_session(messages: list[dict]) -> Path:
     return Path(tmp_file.name)
 
 
+def _invoke(session_file: Path, session_id: str = "test") -> dict:
+    """Helper: monkey-patch session lookup and call get_last_tool_call."""
+    import claude_jsonl_mcp.server as srv
+    original = srv.find_session_file
+    srv.find_session_file = lambda sid: session_file
+    try:
+        return get_last_tool_call(session_id)
+    finally:
+        srv.find_session_file = original
+
+
 def test_find_tool_use_with_matching_result():
     """Test finding tool_use with matching tool_result."""
     messages = [
@@ -66,7 +77,7 @@ def test_find_tool_use_with_matching_result():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] == "Bash"
         assert result["has_result"] is True
@@ -97,7 +108,7 @@ def test_find_tool_use_without_result():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] == "Read"
         assert result["has_result"] is False
@@ -141,7 +152,7 @@ def test_tool_result_with_error():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] == "Edit"
         assert result["has_result"] is True
@@ -172,7 +183,7 @@ def test_input_truncation_with_long_inputs():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] == "Bash"
         assert len(result["input_summary"]) <= 215  # 200 + " (truncated)" suffix
@@ -215,7 +226,7 @@ def test_result_truncation_with_long_outputs():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] == "Read"
         assert len(result["result_preview"]) <= 515  # 500 + " (truncated)" suffix
@@ -283,7 +294,7 @@ def test_multiple_tool_calls_returns_last():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] == "Read"
         assert "test.txt" in result["input_summary"]
@@ -298,7 +309,7 @@ def test_empty_session():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] is None
         assert result["input_summary"] is None
@@ -328,7 +339,7 @@ def test_session_without_tools():
 
     session_file = create_test_session(messages)
     try:
-        result = get_last_tool_call(str(session_file))
+        result = _invoke(session_file)
 
         assert result["tool_name"] is None
         assert result["input_summary"] is None

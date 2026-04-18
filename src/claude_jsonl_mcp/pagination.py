@@ -36,8 +36,44 @@ from typing import Any, Callable, Iterator, Literal, Optional
 # can adjust the whole server.
 DEFAULT_PAGE_LIMIT_MESSAGES = 50
 DEFAULT_PAGE_LIMIT_BYTES = 32 * 1024  # 32 KB safety cap on raw line bytes
+DEFAULT_MAX_MESSAGE_BYTES = 64 * 1024  # 64 KB per-message cap for format=full
 
 Mode = Literal["snapshot", "live"]
+
+
+def _maybe_truncate_content(data: dict, max_bytes: Optional[int]) -> dict:
+    """Truncate an oversized message `content` with a clear sentinel.
+
+    Prevents a single large tool_result (e.g. a Read of a big file) from
+    blowing an agent's context window when `format="full"` returns the
+    raw content dict.
+
+    When `max_bytes is None`, this is a no-op -- callers use None as
+    an explicit escape hatch when they want the full payload.
+
+    The sentinel replaces `content` with a dict that preserves JSON
+    schema (`content` is always-a-dict) while signalling truncation:
+        {"_truncated": True, "_preview": str, "_original_bytes": int}
+
+    Agents drill in by re-querying with the match-cursor and
+    `max_message_bytes=None`.
+    """
+    if max_bytes is None:
+        return data
+    content = data.get("content")
+    if content is None:
+        return data
+    serialized = json.dumps(content, ensure_ascii=False)
+    if len(serialized) <= max_bytes:
+        return data
+    # Shallow-copy the outer dict so we don't mutate the caller's record.
+    truncated = dict(data)
+    truncated["content"] = {
+        "_truncated": True,
+        "_preview": serialized[:max_bytes],
+        "_original_bytes": len(serialized),
+    }
+    return truncated
 
 
 @dataclass
@@ -161,6 +197,8 @@ def read_page(
     mode: Mode = "snapshot",
     snapshot_at: Optional[int] = None,
     filter_fn: Optional[FilterFn] = None,
+    max_message_bytes: Optional[int] = DEFAULT_MAX_MESSAGE_BYTES,
+    apply_message_cap: bool = False,
 ) -> _PageResult:
     """Read one page of JSONL records from a file.
 
@@ -176,6 +214,13 @@ def read_page(
             caller can echo it back.
         filter_fn: Optional predicate over the parsed dict. Mismatches
             still advance the cursor.
+        max_message_bytes: Per-message content cap. Applied only when
+            `apply_message_cap=True` (i.e. when the caller is about to
+            return raw content, e.g. format="full"). None disables.
+        apply_message_cap: Whether to apply max_message_bytes. Callers
+            using summary/compact formats pass False -- those formats
+            don't expose raw content so truncation is unnecessary and
+            would mis-report page_hash.
 
     Returns:
         _PageResult with parsed messages, raw line bytes, and PageInfo.
@@ -220,6 +265,9 @@ def read_page(
 
         if filter_fn is not None and not filter_fn(data):
             continue
+
+        if apply_message_cap:
+            data = _maybe_truncate_content(data, max_message_bytes)
 
         messages.append(data)
         raw_lines.append(line_bytes)

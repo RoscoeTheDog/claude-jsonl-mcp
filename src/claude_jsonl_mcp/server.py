@@ -1,6 +1,7 @@
 """FastMCP server for Claude JSONL session files."""
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -416,11 +417,15 @@ def truncate_result(result_content, max_length: int = 500) -> str:
 
 
 @mcp.tool()
-def get_last_tool_call(session_file: str) -> dict:
-    """Get the last tool call and its result from a session JSONL file.
+def get_last_tool_call(
+    session_id: str,
+    project_path: Optional[str] = None,
+) -> dict:
+    """Get the last tool call and its result from a Claude Code session.
 
     Args:
-        session_file: Path to the session JSONL file
+        session_id: Session UUID to query.
+        project_path: Optional project path to narrow the lookup.
 
     Returns:
         Dictionary with tool call information:
@@ -429,18 +434,16 @@ def get_last_tool_call(session_file: str) -> dict:
         - has_result: Boolean indicating if tool_result was found
         - success: Boolean from is_error field in tool_result (inverted)
         - result_preview: Truncated preview of tool result content
+        - file_state: {size_bytes, mtime} for cheap freshness polling
 
-    Examples:
-        >>> get_last_tool_call("sessions/session-123.jsonl")
-        {
-            "tool_name": "Bash",
-            "input_summary": '{"command": "ls -la"}',
-            "has_result": True,
-            "success": True,
-            "result_preview": "total 48..."
-        }
+    Raises:
+        ValueError: If the session cannot be located.
     """
-    file_path = Path(session_file)
+    file_path = get_session_file_path(session_id, project_path)
+    if file_path is None:
+        file_path = find_session_file(session_id)
+    if file_path is None:
+        raise ValueError(f"Session file not found for session_id: {session_id}")
     messages = parse_jsonl_file(file_path)
     file_state = asdict(FileState.from_path(file_path))
 
@@ -525,110 +528,120 @@ def get_last_tool_call(session_file: str) -> dict:
 
 
 @mcp.tool()
-def list_sessions(days: int = 7, project_filter: Optional[str] = None, max_sessions: int = 50) -> dict:
-    """List Claude Code sessions from ~/.claude/projects/ directory.
+def list_sessions(
+    days: int = 7,
+    project_filter: Optional[str] = None,
+    limit: int = 50,
+    cursor: Optional[int] = None,
+) -> dict:
+    """List Claude Code sessions from ~/.claude/projects/ (paginated).
 
-    Scans all project directories for JSONL session files and returns
-    lightweight metadata grouped by project. This is a fast directory
-    listing - it only stats files, never reads their contents.
+    Scans project directories for JSONL session files and returns a flat,
+    paginated list. Each entry carries `project_path` and `encoded_dir`
+    so clients that want per-project grouping can regroup on their side.
+
+    Cursor semantics: integer index into the sorted session list.
+    This tool is live-only (no snapshot mode): new sessions appearing
+    between calls may shift indices, so agents should treat the cursor
+    as "skip N items" for the current listing.
 
     Args:
         days: Lookback period in days (default: 7). Only include sessions
-              modified within the last N days.
-        project_filter: Optional substring to filter project paths (case-insensitive).
-                       If provided, only returns sessions from projects whose
-                       decoded path contains this substring.
-        max_sessions: Maximum sessions to return per project (default: 50).
-                     Most recent sessions are kept. Use 0 for unlimited.
+            modified within the last N days.
+        project_filter: Optional substring to filter project paths
+            (case-insensitive).
+        limit: Max sessions per page (default 50).
+        cursor: Integer index to resume from. None = start.
 
     Returns:
-        Dictionary with:
-        - total_projects: Number of projects with matching sessions
-        - total_sessions: Total number of matching sessions
-        - projects: Dict keyed by decoded project path, each containing:
-            - encoded_dir: The encoded directory name (for constructing file paths)
-            - sessions: List of dicts with session_id, last_modified, size_kb
-
-    Examples:
-        >>> list_sessions()  # All sessions from last 7 days
-        >>> list_sessions(days=30)  # Last 30 days
-        >>> list_sessions(project_filter="my-project")  # Filter by project name
-        >>> list_sessions(days=1, project_filter="work")  # Combined filters
+        Dict with:
+        - sessions: List of {session_id, project_path, encoded_dir,
+          last_modified, size_bytes, size_kb}, sorted by last_modified
+          desc then session_id asc.
+        - page_info: {cursor_start, cursor_end, next_cursor, has_more,
+          mode: "live", page_items, page_hash}
 
     Note:
         Returns empty result if ~/.claude/projects/ doesn't exist.
-        Sessions within each project are sorted by last_modified (newest first).
     """
     claude_dir = get_claude_projects_dir()
+    start_idx = 0 if cursor is None else max(0, int(cursor))
 
-    # Return empty result if directory doesn't exist
+    def _empty_response() -> dict:
+        return {
+            "sessions": [],
+            "page_info": {
+                "cursor_start": start_idx,
+                "cursor_end": start_idx,
+                "next_cursor": None,
+                "has_more": False,
+                "mode": "live",
+                "page_items": 0,
+                "page_hash": "sha1:" + hashlib.sha1(b"").hexdigest(),
+            },
+        }
+
     if not claude_dir.exists():
-        return {"total_projects": 0, "total_sessions": 0, "projects": {}}
+        return _empty_response()
 
-    # Calculate cutoff timestamp for date filtering
     cutoff_time = datetime.now(timezone.utc) - timedelta(days=days)
 
-    projects = {}
-    total_sessions = 0
-
-    # Scan all project directories
+    # Collect ALL matching sessions (flat list), then sort + slice.
+    all_sessions: list[dict] = []
     for project_dir in claude_dir.iterdir():
         if not project_dir.is_dir():
             continue
-
-        # Decode project path from directory name
         encoded_path = project_dir.name
         decoded_path = decode_project_path(encoded_path)
 
-        # Apply project filter (case-insensitive substring match)
-        if project_filter is not None:
-            if project_filter.lower() not in decoded_path.lower():
-                continue
+        if project_filter is not None and project_filter.lower() not in decoded_path.lower():
+            continue
 
-        project_sessions = []
-
-        # Find all JSONL files in this project directory (skip dotfiles like .heartbeat.jsonl)
         for session_file in project_dir.glob("*.jsonl"):
             if session_file.name.startswith('.'):
                 continue
-            # Get file stats (mtime + size only, no content reading)
             try:
                 stat = session_file.stat()
                 last_modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
                 size_kb = round(stat.st_size / 1024, 1)
             except OSError:
                 continue
-
-            # Apply date filter
             if last_modified < cutoff_time:
                 continue
-
-            # size_bytes added alongside size_kb so agents can budget
-            # paginated reads (cursor units = bytes); size_kb retained for
-            # human-friendly display.
-            project_sessions.append({
+            all_sessions.append({
                 "session_id": session_file.stem,
+                "project_path": decoded_path,
+                "encoded_dir": encoded_path,
                 "last_modified": last_modified.isoformat(),
                 "size_bytes": stat.st_size,
                 "size_kb": size_kb,
             })
 
-        if project_sessions:
-            # Sort by last_modified (newest first)
-            project_sessions.sort(key=lambda s: s["last_modified"], reverse=True)
-            # Apply per-project limit
-            if max_sessions > 0 and len(project_sessions) > max_sessions:
-                project_sessions = project_sessions[:max_sessions]
-            projects[decoded_path] = {
-                "encoded_dir": encoded_path,
-                "sessions": project_sessions,
-            }
-            total_sessions += len(project_sessions)
+    # Stable sort: newest first, tiebreak on session_id.
+    all_sessions.sort(key=lambda s: (s["last_modified"], s["session_id"]), reverse=True)
+
+    total = len(all_sessions)
+    end_idx = min(start_idx + limit, total)
+    page = all_sessions[start_idx:end_idx]
+
+    # Hash the page payload for retry idempotency / dedup.
+    page_bytes = json.dumps(page, sort_keys=True).encode("utf-8")
+    page_hash = "sha1:" + hashlib.sha1(page_bytes).hexdigest()
+
+    has_more = end_idx < total
+    next_cursor = end_idx if has_more else None
 
     return {
-        "total_projects": len(projects),
-        "total_sessions": total_sessions,
-        "projects": projects,
+        "sessions": page,
+        "page_info": {
+            "cursor_start": start_idx,
+            "cursor_end": end_idx,
+            "next_cursor": next_cursor,
+            "has_more": has_more,
+            "mode": "live",
+            "page_items": len(page),
+            "page_hash": page_hash,
+        },
     }
 
 
@@ -743,6 +756,7 @@ def query_session(
     limit: int = 50,
     mode: str = "snapshot",
     snapshot_at: Optional[int] = None,
+    max_message_bytes: Optional[int] = 65536,
 ) -> dict:
     """Query messages from a Claude Code session JSONL file (paginated).
 
@@ -775,6 +789,12 @@ def query_session(
             (read to current EOF on every call).
         snapshot_at: Snapshot ceiling from a prior page_info; echo back
             on subsequent calls in snapshot mode.
+        max_message_bytes: When format='full', messages whose serialized
+            content exceeds this cap are truncated with a sentinel:
+            {"_truncated": True, "_preview": str, "_original_bytes": N}.
+            Default 64 KB protects agent context from single large
+            tool_results. Pass None to disable (escape hatch: pair with
+            cursor=match_cursor, limit=1 to drill into a specific message).
 
     Returns:
         Dict with `messages` array and `page_info` envelope.
@@ -823,6 +843,8 @@ def query_session(
         mode=mode,  # type: ignore[arg-type]
         snapshot_at=snapshot_at,
         filter_fn=_filter,
+        max_message_bytes=max_message_bytes,
+        apply_message_cap=(format == "full"),
     )
 
     parsed = [dict_to_parsed_message(d) for d in page.messages]
@@ -1107,6 +1129,15 @@ def validate_dispatch(
     - Level 4: user message (prompt) delivered
     - Level 5: assistant message present (API responding)
 
+    Composing with query_session:
+        `file_state.size_bytes` IS a valid cursor. On successful
+        validation, pass it to query_session(mode="live") to fetch the
+        just-delivered messages:
+            v = validate_dispatch(session_id=..., level=5)
+            if v["valid"]:
+                new = query_session(project_path=..., session_id=...,
+                    cursor=v["file_state"]["size_bytes"], mode="live")
+
     Args:
         session_id: Session UUID to validate
         level: Target validation level (1-5, default: 5)
@@ -1234,13 +1265,14 @@ def validate_dispatch(
 
 @mcp.tool()
 async def wait_for_activity_tool(
-    session_path: str,
+    session_id: str,
+    project_path: Optional[str] = None,
     timeout_seconds: Optional[float] = None,
     min_messages: int = 1,
     poll_interval: Optional[float] = None,
     since_cursor: Optional[int] = None,
 ) -> dict:
-    """Wait for activity in a Claude Code session file.
+    """Wait for activity in a Claude Code session.
 
     Blocks until new messages appear (file size grows past `since_cursor`,
     or by `min_messages`) or timeout is reached. Designed to compose with
@@ -1249,7 +1281,8 @@ async def wait_for_activity_tool(
     just-appended records.
 
     Args:
-        session_path: Path to the JSONL session file.
+        session_id: Session UUID to watch.
+        project_path: Optional project path to narrow the lookup.
         timeout_seconds: Max wait (default: settings.server.default_timeout_seconds).
         min_messages: Minimum new messages to wait for (default: 1).
         poll_interval: Seconds between polls.
@@ -1262,14 +1295,23 @@ async def wait_for_activity_tool(
         Dict with:
             waited_seconds, status ('active'|'timeout'), new_messages,
             last_tool, cursor (current EOF), file_state.
+
+    Raises:
+        ValueError: If the session cannot be located.
     """
     if timeout_seconds is None:
         timeout_seconds = settings.server.default_timeout_seconds
     if poll_interval is None:
         poll_interval = settings.server.poll_interval
 
+    p = get_session_file_path(session_id, project_path)
+    if p is None:
+        p = find_session_file(session_id)
+    if p is None:
+        raise ValueError(f"Session file not found for session_id: {session_id}")
+
     result = await wait_for_activity(
-        session_path=session_path,
+        session_path=str(p),
         timeout_seconds=timeout_seconds,
         min_messages=min_messages,
         poll_interval=poll_interval,
@@ -1277,7 +1319,6 @@ async def wait_for_activity_tool(
 
     # Augment with cursor + file_state so the response composes cleanly
     # with query_session / search_session / get_user_prompts.
-    p = Path(session_path)
     if p.exists():
         result["cursor"] = p.stat().st_size
         result["file_state"] = asdict(FileState.from_path(p))
@@ -1308,6 +1349,7 @@ def search_session(
     cursor: Optional[int] = None,
     mode: str = "snapshot",
     snapshot_at: Optional[int] = None,
+    max_message_bytes: Optional[int] = 65536,
 ) -> dict:
     """Search message content within a session (paginated).
 
@@ -1330,6 +1372,8 @@ def search_session(
         cursor: Byte offset to resume scanning from. None = start of file.
         mode: 'snapshot' (default) or 'live'.
         snapshot_at: Snapshot ceiling from a prior page_info; echo back.
+        max_message_bytes: When format='full', cap each match's content.
+            Default 64 KB; None disables (see query_session for details).
 
     Returns:
         Dict with `matches` array and `page_info` envelope.
@@ -1376,6 +1420,8 @@ def search_session(
         mode=mode,  # type: ignore[arg-type]
         snapshot_at=snapshot_at,
         filter_fn=_filter,
+        max_message_bytes=max_message_bytes,
+        apply_message_cap=(format == "full"),
     )
 
     result_matches = []
@@ -1427,6 +1473,12 @@ VALID_SUMMARY_INCLUDES = {
     "errors",         # potentially large -> capped
 }
 DEFAULT_SUMMARY_INCLUDES = ["counts", "duration", "tools_used"]
+
+# In single mode, opt-in arrays cap at 50 entries by default. Batch mode
+# multiplies response size by (session_count), so the default drops to
+# 10 per session unless the caller explicitly overrides.
+DEFAULT_ARRAY_LIMIT_SINGLE = 50
+DEFAULT_ARRAY_LIMIT_BATCH = 10
 
 
 def _capped(items: list, limit: int) -> dict:
@@ -1627,7 +1679,7 @@ def get_session_summary(
     project_path: Optional[str] = None,
     session_ids: Optional[list[str]] = None,
     include: Optional[list[str]] = None,
-    array_limit: int = 50,
+    array_limit: Optional[int] = None,
 ) -> dict:
     """Return a structured overview of a session.
 
@@ -1644,7 +1696,10 @@ def get_session_summary(
         include: Sections to include. Defaults to ["counts", "duration",
             "tools_used"]. Optional opt-ins: "user_prompts",
             "files_modified", "files_read", "errors".
-        array_limit: Per-section cap for opt-in arrays (default 50).
+        array_limit: Per-section cap for opt-in arrays. None = auto:
+            50 in single mode, 10 in batch mode (batch response size
+            multiplies by session count, so the default drops to protect
+            agent context). Pass an explicit integer to override.
 
     Returns:
         Single mode: dict with requested sections + file_state.
@@ -1655,6 +1710,9 @@ def get_session_summary(
         if len(session_ids) > 20:
             raise ValueError(f"Maximum 20 session_ids allowed, got {len(session_ids)}")
 
+        effective_limit = (
+            DEFAULT_ARRAY_LIMIT_BATCH if array_limit is None else array_limit
+        )
         results = {}
         for sid in session_ids:
             try:
@@ -1662,7 +1720,7 @@ def get_session_summary(
                     sid,
                     project_path=project_path,
                     include=include,
-                    array_limit=array_limit,
+                    array_limit=effective_limit,
                 )
             except Exception as e:
                 results[sid] = {"error": str(e)}
@@ -1675,11 +1733,14 @@ def get_session_summary(
     if not session_id:
         raise ValueError("Either session_id or session_ids must be provided")
 
+    effective_limit = (
+        DEFAULT_ARRAY_LIMIT_SINGLE if array_limit is None else array_limit
+    )
     return _get_single_session_summary(
         session_id,
         project_path=project_path,
         include=include,
-        array_limit=array_limit,
+        array_limit=effective_limit,
     )
 
 
