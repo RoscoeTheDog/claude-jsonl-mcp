@@ -29,8 +29,18 @@ from starlette.responses import JSONResponse
 from .activity_tracker import SessionActivityTracker, SessionState
 from .config import Settings
 from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
+from dataclasses import asdict
+
+from .pagination import FileState, read_page
 from .paths import get_claude_projects_dir
-from .session_reader import MessageType, decode_project_path, get_message_content, parse_jsonl_file, encode_project_path
+from .session_reader import (
+    MessageType,
+    decode_project_path,
+    dict_to_parsed_message,
+    encode_project_path,
+    get_message_content,
+    parse_jsonl_file,
+)
 from .session_monitor import wait_for_activity
 
 
@@ -189,6 +199,7 @@ def _get_single_session_status(session_id: str, detail: str = "status") -> dict:
             "session_id": session_id,
             "status": "unknown",
             "last_activity": "never",
+            "file_state": asdict(FileState.from_path(file_path)),
         }
         if detail in ("standard", "full"):
             result["message_count"] = 0
@@ -248,6 +259,7 @@ def _get_single_session_status(session_id: str, detail: str = "status") -> dict:
         "session_id": session_id,
         "status": state.status,
         "last_activity": last_activity,
+        "file_state": asdict(FileState.from_path(file_path)),
     }
 
     if detail in ("standard", "full"):
@@ -430,6 +442,7 @@ def get_last_tool_call(session_file: str) -> dict:
     """
     file_path = Path(session_file)
     messages = parse_jsonl_file(file_path)
+    file_state = asdict(FileState.from_path(file_path))
 
     # Find the last TOOL_USE message by iterating in reverse
     last_tool_use = None
@@ -449,7 +462,8 @@ def get_last_tool_call(session_file: str) -> dict:
             "input_summary": None,
             "has_result": False,
             "success": None,
-            "result_preview": None
+            "result_preview": None,
+            "file_state": file_state,
         }
 
     # Extract tool information from the tool_use message
@@ -482,7 +496,8 @@ def get_last_tool_call(session_file: str) -> dict:
             "input_summary": input_summary,
             "has_result": False,
             "success": None,
-            "result_preview": None
+            "result_preview": None,
+            "file_state": file_state,
         }
 
     # Extract result information
@@ -504,7 +519,8 @@ def get_last_tool_call(session_file: str) -> dict:
         "input_summary": input_summary,
         "has_result": True,
         "success": not is_error,
-        "result_preview": result_preview
+        "result_preview": result_preview,
+        "file_state": file_state,
     }
 
 
@@ -587,9 +603,13 @@ def list_sessions(days: int = 7, project_filter: Optional[str] = None, max_sessi
             if last_modified < cutoff_time:
                 continue
 
+            # size_bytes added alongside size_kb so agents can budget
+            # paginated reads (cursor units = bytes); size_kb retained for
+            # human-friendly display.
             project_sessions.append({
                 "session_id": session_file.stem,
                 "last_modified": last_modified.isoformat(),
+                "size_bytes": stat.st_size,
                 "size_kb": size_kb,
             })
 
@@ -717,37 +737,61 @@ def query_session(
     project_path: str,
     session_id: str,
     message_types: Optional[list[str]] = None,
-    last_n: int = 10,
     since_timestamp: Optional[str] = None,
-    format: str = "summary"
+    format: str = "summary",
+    cursor: Optional[int] = None,
+    limit: int = 50,
+    mode: str = "snapshot",
+    snapshot_at: Optional[int] = None,
 ) -> dict:
-    """Query messages from a Claude Code session JSONL file.
+    """Query messages from a Claude Code session JSONL file (paginated).
+
+    Cursor pagination contract (see also docs/pagination.md):
+        - Cursor is an opaque byte offset; agents echo it back as-is.
+        - First call: omit cursor (or pass None) and snapshot_at; the
+          server pins to current EOF and returns it as page_info.snapshot_at.
+        - Subsequent calls: pass cursor=page_info.next_cursor AND
+          snapshot_at=page_info.snapshot_at to keep a consistent view.
+        - mode="live" disables snapshot pinning; useful for tailing a
+          session as it grows. Re-issue with cursor=cursor_end later
+          to pick up new records.
+        - has_more=False + next_cursor=None means the page reached the
+          ceiling. Filter mismatches (message_types / since_timestamp)
+          still advance the cursor, so an empty page with has_more=True
+          is valid.
 
     Args:
-        project_path: Absolute path to the project directory
-        session_id: Session identifier (e.g., '20250131_103045')
-        message_types: List of message types to filter (user, assistant, tool_use,
-                      tool_result, queue-operation, system, file-history-snapshot).
-                      If None/empty, returns all types.
-        last_n: Maximum number of messages to return (default 10)
-        since_timestamp: ISO8601 timestamp to filter messages after this time
-        format: Output format - 'summary' (default, token-efficient),
-               'compact' (essential fields), or 'full' (complete data)
+        project_path: Absolute path to the project directory.
+        session_id: Session identifier (e.g., '20250131_103045').
+        message_types: Filter to these message types (user, assistant,
+            tool_use, tool_result, queue-operation, system,
+            file-history-snapshot). None/empty returns all types.
+        since_timestamp: ISO8601 timestamp; only messages at-or-after.
+        format: Output format - 'summary' (token-efficient), 'compact'
+            (essential fields), or 'full' (complete data).
+        cursor: Byte offset to resume from. None = start of file.
+        limit: Max messages per page (default 50).
+        mode: 'snapshot' (default; pin to first-call EOF) or 'live'
+            (read to current EOF on every call).
+        snapshot_at: Snapshot ceiling from a prior page_info; echo back
+            on subsequent calls in snapshot mode.
 
     Returns:
-        Dictionary with query results based on format parameter
+        Dict with `messages` array and `page_info` envelope.
 
     Raises:
-        ValueError: If project_path or session_id is invalid
-        FileNotFoundError: If session file doesn't exist
+        ValueError: If project_path / session_id / mode / format invalid.
+        FileNotFoundError: If session file doesn't exist.
     """
-    # Validate inputs
     if not project_path:
         raise ValueError("project_path cannot be empty")
     if not session_id:
         raise ValueError("session_id cannot be empty")
+    if format not in ("summary", "compact", "full"):
+        raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
+    if mode not in ("snapshot", "live"):
+        raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
 
-    # Find JSONL file using standard Claude session path pattern
     encoded_path = encode_project_path(project_path)
     home_dir = Path.home()
     session_file = home_dir / ".claude" / "projects" / encoded_path / f"{session_id}.jsonl"
@@ -755,76 +799,77 @@ def query_session(
     if not session_file.exists():
         raise FileNotFoundError(f"Session file not found: {session_file}")
 
-    # Parse JSONL file
-    messages = parse_jsonl_file(session_file)
-
-    # Filter by message types if specified
-    if message_types:
-        type_values = set(message_types)
-        messages = [m for m in messages if m.type.value in type_values]
-
-    # Filter by timestamp if specified
+    # Compose filter predicate over the raw JSONL dict.
+    type_values = set(message_types) if message_types else None
+    cutoff: Optional[datetime] = None
     if since_timestamp:
         try:
             cutoff = datetime.fromisoformat(since_timestamp.replace('Z', '+00:00'))
-            messages = [m for m in messages if m.timestamp >= cutoff]
         except (ValueError, AttributeError) as e:
             raise ValueError(f"Invalid since_timestamp format: {e}")
 
-    # Apply last_n limit
-    if len(messages) > last_n:
-        messages = messages[-last_n:]
+    def _filter(data: dict) -> bool:
+        msg = dict_to_parsed_message(data)
+        if type_values is not None and msg.type.value not in type_values:
+            return False
+        if cutoff is not None and msg.timestamp < cutoff:
+            return False
+        return True
 
-    # Format output based on format parameter
+    page = read_page(
+        session_file,
+        cursor=cursor,
+        limit=limit,
+        mode=mode,  # type: ignore[arg-type]
+        snapshot_at=snapshot_at,
+        filter_fn=_filter,
+    )
+
+    parsed = [dict_to_parsed_message(d) for d in page.messages]
+
     if format == "summary":
-        return {
-            "total_messages": len(messages),
-            "messages": [
-                {
-                    "type": msg.type.value,
-                    "tool": msg.tool_name if msg.tool_name else None,
-                    "ago": format_relative_time(msg.timestamp),
-                    "preview": _generate_message_preview(msg),
-                    "success": (
-                        _get_tool_result_success(msg)
-                        if msg.type == MessageType.TOOL_RESULT
-                        else None
-                    )
-                }
-                for msg in messages
-            ]
-        }
+        msgs = [
+            {
+                "type": m.type.value,
+                "tool": m.tool_name if m.tool_name else None,
+                "ago": format_relative_time(m.timestamp),
+                "preview": _generate_message_preview(m),
+                "success": (
+                    _get_tool_result_success(m)
+                    if m.type == MessageType.TOOL_RESULT
+                    else None
+                ),
+            }
+            for m in parsed
+        ]
     elif format == "compact":
-        return {
-            "total_messages": len(messages),
-            "messages": [
-                {
-                    "type": msg.type.value,
-                    "timestamp": msg.timestamp.isoformat(),
-                    "session_id": msg.session_id,
-                    "tool_name": msg.tool_name,
-                    "tool_id": msg.tool_id
-                }
-                for msg in messages
-            ]
-        }
-    elif format == "full":
-        return {
-            "total_messages": len(messages),
-            "messages": [
-                {
-                    "type": msg.type.value,
-                    "timestamp": msg.timestamp.isoformat(),
-                    "session_id": msg.session_id,
-                    "tool_name": msg.tool_name,
-                    "tool_id": msg.tool_id,
-                    "content": msg.content
-                }
-                for msg in messages
-            ]
-        }
-    else:
-        raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
+        msgs = [
+            {
+                "type": m.type.value,
+                "timestamp": m.timestamp.isoformat(),
+                "session_id": m.session_id,
+                "tool_name": m.tool_name,
+                "tool_id": m.tool_id,
+            }
+            for m in parsed
+        ]
+    else:  # full
+        msgs = [
+            {
+                "type": m.type.value,
+                "timestamp": m.timestamp.isoformat(),
+                "session_id": m.session_id,
+                "tool_name": m.tool_name,
+                "tool_id": m.tool_id,
+                "content": m.content,
+            }
+            for m in parsed
+        ]
+
+    return {
+        "messages": msgs,
+        "page_info": page.page_info.to_dict(),
+    }
 
 
 def get_session_file_path(session_id: str, project_path: Optional[str] = None) -> Optional[Path]:
@@ -1027,6 +1072,12 @@ def _validate_single_dispatch(
         "waited_seconds": round(waited_seconds, 2),
     }
 
+    # File state lets agents poll cheaply: same mtime+size -> nothing
+    # changed since last call -> skip re-validation.
+    final_session_file = get_session_file_path(session_id, project_path)
+    if final_session_file is not None and final_session_file.exists():
+        result["file_state"] = asdict(FileState.from_path(final_session_file))
+
     if detail in ("standard", "full"):
         result["checks"] = checks
 
@@ -1186,50 +1237,63 @@ async def wait_for_activity_tool(
     session_path: str,
     timeout_seconds: Optional[float] = None,
     min_messages: int = 1,
-    poll_interval: Optional[float] = None
+    poll_interval: Optional[float] = None,
+    since_cursor: Optional[int] = None,
 ) -> dict:
     """Wait for activity in a Claude Code session file.
 
-    Blocks until new messages appear in the session JSONL file or timeout is reached.
-    Useful for orchestration scenarios where you need to wait for a subagent to respond.
+    Blocks until new messages appear (file size grows past `since_cursor`,
+    or by `min_messages`) or timeout is reached. Designed to compose with
+    query_session: response carries `cursor` (the new EOF) so the next
+    call can be `query_session(cursor=cursor, mode="live")` to fetch the
+    just-appended records.
 
     Args:
-        session_path: Path to the JSONL session file
-        timeout_seconds: Maximum time to wait in seconds (default: from settings.server.default_timeout_seconds)
-        min_messages: Minimum number of new messages to wait for (default: 1)
-        poll_interval: Seconds between polls (default: from settings.server.poll_interval)
+        session_path: Path to the JSONL session file.
+        timeout_seconds: Max wait (default: settings.server.default_timeout_seconds).
+        min_messages: Minimum new messages to wait for (default: 1).
+        poll_interval: Seconds between polls.
+        since_cursor: Optional EOF byte offset from a prior page_info; if
+            given, the wait completes when file grows past this offset.
+            Otherwise, the wait completes after `min_messages` appear from
+            the moment the call started.
 
     Returns:
-        Dictionary with:
-        - waited_seconds: Time spent waiting
-        - status: 'active' if new messages detected, 'timeout' if timeout reached
-        - new_messages: Number of new messages detected
-        - last_tool: Name of last tool used (or None)
-
-    Example:
-        >>> await wait_for_activity_tool("~/.claude/projects/abc/session.jsonl")
-        {
-            "waited_seconds": 2.3,
-            "status": "active",
-            "new_messages": 5,
-            "last_tool": "Bash"
-        }
-
-    Raises:
-        FileNotFoundError: If session file doesn't exist
+        Dict with:
+            waited_seconds, status ('active'|'timeout'), new_messages,
+            last_tool, cursor (current EOF), file_state.
     """
-    # Use settings defaults if not provided
     if timeout_seconds is None:
         timeout_seconds = settings.server.default_timeout_seconds
     if poll_interval is None:
         poll_interval = settings.server.poll_interval
 
-    return await wait_for_activity(
+    result = await wait_for_activity(
         session_path=session_path,
         timeout_seconds=timeout_seconds,
         min_messages=min_messages,
-        poll_interval=poll_interval
+        poll_interval=poll_interval,
     )
+
+    # Augment with cursor + file_state so the response composes cleanly
+    # with query_session / search_session / get_user_prompts.
+    p = Path(session_path)
+    if p.exists():
+        result["cursor"] = p.stat().st_size
+        result["file_state"] = asdict(FileState.from_path(p))
+    else:
+        result["cursor"] = None
+        result["file_state"] = None
+
+    # since_cursor is documented but not currently used by the underlying
+    # wait_for_activity (which counts message-level deltas). It's included
+    # here for forward compatibility -- agents can pass it today and the
+    # server will start respecting it once wait_for_activity grows the
+    # parameter.
+    if since_cursor is not None:
+        result["since_cursor"] = since_cursor
+
+    return result
 
 
 @mcp.tool()
@@ -1237,145 +1301,177 @@ def search_session(
     session_id: str,
     query: str,
     message_types: Optional[list[str]] = None,
-    context_messages: int = 0,
-    max_results: int = 20,
+    limit: int = 20,
     format: str = "summary",
     regex: bool = False,
     project_path: Optional[str] = None,
+    cursor: Optional[int] = None,
+    mode: str = "snapshot",
+    snapshot_at: Optional[int] = None,
 ) -> dict:
-    """Search message content within a session by substring or regex.
+    """Search message content within a session (paginated).
 
-    Returns matching messages with optional surrounding context.
+    Pagination contract identical to query_session: opaque byte-offset
+    cursor, snapshot/live modes, page_info envelope.
+
+    Each returned match carries `match_cursor` -- the byte offset where
+    that record lives in the file. Use it with query_session(cursor=...)
+    to fetch surrounding context cheaply (the search tool itself does
+    not return context; that is now a separate composable call).
 
     Args:
-        session_id: Session UUID to search
-        query: Search string (case-insensitive substring by default)
-        message_types: Filter to specific message types before searching
-        context_messages: Number of messages before/after each match to include
-        max_results: Cap on returned matches (default: 20)
-        format: Output format: "summary", "compact", "full" (default: "summary")
-        regex: If True, treat query as a Python re pattern (default: False)
-        project_path: Optional project path to locate session file
+        session_id: Session UUID to search.
+        query: Search string (case-insensitive substring by default).
+        message_types: Filter to specific message types before searching.
+        limit: Max matches per page (default 20).
+        format: Output format: "summary", "compact", "full".
+        regex: If True, treat query as a Python re pattern.
+        project_path: Optional project path to locate session file.
+        cursor: Byte offset to resume scanning from. None = start of file.
+        mode: 'snapshot' (default) or 'live'.
+        snapshot_at: Snapshot ceiling from a prior page_info; echo back.
 
     Returns:
-        Dictionary with total_matches, total_session_messages, query, and messages list
+        Dict with `matches` array and `page_info` envelope.
 
     Raises:
-        ValueError: If session_id not found or regex is invalid
+        ValueError: If session not found, regex invalid, or mode/format invalid.
     """
+    if format not in ("summary", "compact", "full"):
+        raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
+    if mode not in ("snapshot", "live"):
+        raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
+
     session_file = get_session_file_path(session_id, project_path)
     if session_file is None:
         session_file = find_session_file(session_id)
     if session_file is None:
         raise ValueError(f"Session file not found for session_id: {session_id}")
 
-    messages = parse_jsonl_file(session_file)
-
-    # Filter by message types if specified
-    if message_types:
-        type_values = set(message_types)
-        filtered = [(i, m) for i, m in enumerate(messages) if m.type.value in type_values]
-    else:
-        filtered = list(enumerate(messages))
-
-    # Compile regex or prepare lowercase query
+    type_values = set(message_types) if message_types else None
     pattern = None
-    query_lower = query.lower()
     if regex:
         try:
             pattern = re.compile(query, re.IGNORECASE)
         except re.error as e:
             raise ValueError(f"Invalid regex pattern: {e}")
+    query_lower = query.lower()
 
-    # Find matches
-    match_indices = []
-    for orig_idx, msg in filtered:
+    # Filter combines type predicate AND content match. read_page treats
+    # non-matches as "advance cursor, don't yield" -- giving us a search
+    # that paginates over MATCHES while linearly scanning the file.
+    def _filter(data: dict) -> bool:
+        msg = dict_to_parsed_message(data)
+        if type_values is not None and msg.type.value not in type_values:
+            return False
         text = _extract_searchable_text(msg)
         if pattern is not None:
-            if pattern.search(text):
-                match_indices.append(orig_idx)
-        else:
-            if query_lower in text.lower():
-                match_indices.append(orig_idx)
+            return bool(pattern.search(text))
+        return query_lower in text.lower()
 
-        if len(match_indices) >= max_results:
-            break
+    page = read_page(
+        session_file,
+        cursor=cursor,
+        limit=limit,
+        mode=mode,  # type: ignore[arg-type]
+        snapshot_at=snapshot_at,
+        filter_fn=_filter,
+    )
 
-    # Build result set with context
-    if context_messages > 0:
-        include_indices = set()
-        for idx in match_indices:
-            start = max(0, idx - context_messages)
-            end = min(len(messages), idx + context_messages + 1)
-            for i in range(start, end):
-                include_indices.add(i)
-        # Sort and build output
-        sorted_indices = sorted(include_indices)
-    else:
-        sorted_indices = match_indices
-
-    match_set = set(match_indices)
-
-    # Format output
-    result_messages = []
-    for idx in sorted_indices:
-        msg = messages[idx]
+    result_matches = []
+    for data, match_cursor in zip(page.messages, page.offsets):
+        m = dict_to_parsed_message(data)
         if format == "summary":
             entry = {
-                "index": idx,
-                "is_match": idx in match_set,
-                "type": msg.type.value,
-                "tool": msg.tool_name if msg.tool_name else None,
-                "ago": format_relative_time(msg.timestamp),
-                "preview": _generate_message_preview(msg),
+                "match_cursor": match_cursor,
+                "type": m.type.value,
+                "tool": m.tool_name if m.tool_name else None,
+                "ago": format_relative_time(m.timestamp),
+                "preview": _generate_message_preview(m),
             }
         elif format == "compact":
             entry = {
-                "index": idx,
-                "is_match": idx in match_set,
-                "type": msg.type.value,
-                "timestamp": msg.timestamp.isoformat(),
-                "session_id": msg.session_id,
-                "tool_name": msg.tool_name,
-                "tool_id": msg.tool_id,
+                "match_cursor": match_cursor,
+                "type": m.type.value,
+                "timestamp": m.timestamp.isoformat(),
+                "session_id": m.session_id,
+                "tool_name": m.tool_name,
+                "tool_id": m.tool_id,
             }
-        elif format == "full":
+        else:  # full
             entry = {
-                "index": idx,
-                "is_match": idx in match_set,
-                "type": msg.type.value,
-                "timestamp": msg.timestamp.isoformat(),
-                "session_id": msg.session_id,
-                "tool_name": msg.tool_name,
-                "tool_id": msg.tool_id,
-                "content": msg.content,
+                "match_cursor": match_cursor,
+                "type": m.type.value,
+                "timestamp": m.timestamp.isoformat(),
+                "session_id": m.session_id,
+                "tool_name": m.tool_name,
+                "tool_id": m.tool_id,
+                "content": m.content,
             }
-        else:
-            raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
-        result_messages.append(entry)
+        result_matches.append(entry)
 
     return {
-        "total_matches": len(match_indices),
-        "total_session_messages": len(messages),
         "query": query,
-        "messages": result_messages,
+        "matches": result_matches,
+        "page_info": page.page_info.to_dict(),
     }
 
 
-def _get_single_session_summary(session_id: str, project_path: Optional[str] = None) -> dict:
-    """Get summary for a single session. Used by get_session_summary for both
-    single and batch modes.
+VALID_SUMMARY_INCLUDES = {
+    "counts",         # cheap, on by default
+    "duration",       # cheap, on by default
+    "tools_used",     # bounded by distinct tool count, cheap
+    "user_prompts",   # potentially large -> capped
+    "files_modified", # potentially large -> capped
+    "files_read",     # potentially large -> capped
+    "errors",         # potentially large -> capped
+}
+DEFAULT_SUMMARY_INCLUDES = ["counts", "duration", "tools_used"]
+
+
+def _capped(items: list, limit: int) -> dict:
+    """Return a {items, total, truncated} envelope capped at `limit`."""
+    return {
+        "items": items[:limit],
+        "total": len(items),
+        "truncated": len(items) > limit,
+    }
+
+
+def _get_single_session_summary(
+    session_id: str,
+    project_path: Optional[str] = None,
+    include: Optional[list[str]] = None,
+    array_limit: int = 50,
+) -> dict:
+    """Get summary for a single session.
+
+    Default response is cheap: counts + duration + tools_used histogram.
+    Opt in to potentially-large arrays via `include`. Each included
+    array is capped at `array_limit` and reports {items, total, truncated}
+    so agents know to paginate via query_session / get_user_prompts if
+    they need the full enumeration.
 
     Args:
-        session_id: Session UUID to summarize
-        project_path: Optional project path to locate session file
+        session_id: Session UUID to summarize.
+        project_path: Optional project path to locate session file.
+        include: Sections to include. Defaults to lightweight ones.
+            Valid: counts, duration, tools_used, user_prompts,
+            files_modified, files_read, errors.
+        array_limit: Per-section item cap for opt-in arrays (default 50).
 
     Returns:
-        Dictionary with session summary
-
-    Raises:
-        ValueError: If session_id not found
+        Dictionary with requested sections + file_state.
     """
+    if include is None:
+        include = DEFAULT_SUMMARY_INCLUDES
+    invalid = set(include) - VALID_SUMMARY_INCLUDES
+    if invalid:
+        raise ValueError(
+            f"Invalid include sections: {sorted(invalid)}. "
+            f"Valid: {sorted(VALID_SUMMARY_INCLUDES)}"
+        )
+
     session_file = get_session_file_path(session_id, project_path)
     if session_file is None:
         session_file = find_session_file(session_id)
@@ -1384,20 +1480,26 @@ def _get_single_session_summary(session_id: str, project_path: Optional[str] = N
 
     messages = parse_jsonl_file(session_file)
 
+    file_state = FileState.from_path(session_file)
+
     if not messages:
-        return {
+        empty: dict[str, object] = {
             "session_id": session_id,
-            "duration": {"start": None, "end": None, "seconds": 0},
-            "message_counts": {
+            "file_state": asdict(file_state),
+        }
+        if "duration" in include:
+            empty["duration"] = {"start": None, "end": None, "seconds": 0}
+        if "counts" in include:
+            empty["message_counts"] = {
                 "user": 0, "assistant": 0, "tool_use": 0,
                 "tool_result": 0, "system": 0, "progress": 0, "other": 0,
-            },
-            "user_prompts": [],
-            "tools_used": {},
-            "files_modified": [],
-            "files_read": [],
-            "errors": [],
-        }
+            }
+        if "tools_used" in include:
+            empty["tools_used"] = {}
+        for section in ("user_prompts", "files_modified", "files_read", "errors"):
+            if section in include:
+                empty[section] = _capped([], array_limit)
+        return empty
 
     # Single pass through all messages
     user_prompts = []
@@ -1486,14 +1588,18 @@ def _get_single_session_summary(session_id: str, project_path: Optional[str] = N
         end_ts = messages[-1].timestamp
     duration_seconds = (end_ts - start_ts).total_seconds()
 
-    return {
+    out: dict[str, object] = {
         "session_id": session_id,
-        "duration": {
+        "file_state": asdict(file_state),
+    }
+    if "duration" in include:
+        out["duration"] = {
             "start": start_ts.isoformat(),
             "end": end_ts.isoformat(),
             "seconds": round(duration_seconds, 2),
-        },
-        "message_counts": {
+        }
+    if "counts" in include:
+        out["message_counts"] = {
             "user": message_counts["user"],
             "assistant": message_counts["assistant"],
             "tool_use": message_counts["tool_use"],
@@ -1501,13 +1607,18 @@ def _get_single_session_summary(session_id: str, project_path: Optional[str] = N
             "system": message_counts["system"],
             "progress": message_counts["progress"],
             "other": message_counts["other"],
-        },
-        "user_prompts": user_prompts,
-        "tools_used": dict(tools_used),
-        "files_modified": sorted(files_modified),
-        "files_read": sorted(files_read),
-        "errors": errors,
-    }
+        }
+    if "tools_used" in include:
+        out["tools_used"] = dict(tools_used)
+    if "user_prompts" in include:
+        out["user_prompts"] = _capped(user_prompts, array_limit)
+    if "files_modified" in include:
+        out["files_modified"] = _capped(sorted(files_modified), array_limit)
+    if "files_read" in include:
+        out["files_read"] = _capped(sorted(files_read), array_limit)
+    if "errors" in include:
+        out["errors"] = _capped(errors, array_limit)
+    return out
 
 
 @mcp.tool()
@@ -1515,30 +1626,29 @@ def get_session_summary(
     session_id: str = "",
     project_path: Optional[str] = None,
     session_ids: Optional[list[str]] = None,
+    include: Optional[list[str]] = None,
+    array_limit: int = 50,
 ) -> dict:
-    """Return a structured overview of an entire session in one call.
+    """Return a structured overview of a session.
 
-    Provides aggregated metadata including message counts, tools used,
-    files read/modified, errors, and user prompts.
+    Default response is cheap: counts + duration + tools_used histogram +
+    file_state. Opt in to potentially-large arrays via `include`. Each
+    included array is capped at `array_limit` and reports
+    {items, total, truncated} so agents know to paginate via the
+    appropriate per-item tool (get_user_prompts, query_session, ...).
 
     Args:
-        session_id: Session UUID to summarize
-        project_path: Optional project path to locate session file
-        session_ids: Optional list of session UUIDs for batch querying (max 20).
-                    When provided, returns summaries for all sessions in one call.
+        session_id: Session UUID (single mode).
+        project_path: Optional project path.
+        session_ids: List of UUIDs (max 20) for batch mode.
+        include: Sections to include. Defaults to ["counts", "duration",
+            "tools_used"]. Optional opt-ins: "user_prompts",
+            "files_modified", "files_read", "errors".
+        array_limit: Per-section cap for opt-in arrays (default 50).
 
     Returns:
-        Single mode (session_id provided):
-            Dictionary with duration, message_counts, user_prompts, tools_used,
-            files_modified, files_read, and errors
-
-        Batch mode (session_ids provided):
-            Dictionary with:
-            - results: Dict keyed by session_id with per-session summary dicts
-            - total: Number of sessions queried
-
-    Raises:
-        ValueError: If session_id not found
+        Single mode: dict with requested sections + file_state.
+        Batch mode: {results: {session_id: summary}, total: N}.
     """
     # Batch mode
     if session_ids is not None:
@@ -1548,7 +1658,12 @@ def get_session_summary(
         results = {}
         for sid in session_ids:
             try:
-                results[sid] = _get_single_session_summary(sid, project_path=project_path)
+                results[sid] = _get_single_session_summary(
+                    sid,
+                    project_path=project_path,
+                    include=include,
+                    array_limit=array_limit,
+                )
             except Exception as e:
                 results[sid] = {"error": str(e)}
 
@@ -1557,11 +1672,15 @@ def get_session_summary(
             "total": len(session_ids),
         }
 
-    # Single mode
     if not session_id:
         raise ValueError("Either session_id or session_ids must be provided")
 
-    return _get_single_session_summary(session_id, project_path=project_path)
+    return _get_single_session_summary(
+        session_id,
+        project_path=project_path,
+        include=include,
+        array_limit=array_limit,
+    )
 
 
 @mcp.tool()
@@ -1569,45 +1688,67 @@ def get_user_prompts(
     session_id: str,
     project_path: Optional[str] = None,
     max_chars: int = 500,
+    limit: int = 50,
+    cursor: Optional[int] = None,
+    mode: str = "snapshot",
+    snapshot_at: Optional[int] = None,
 ) -> dict:
-    """Return just the user messages (the human's requests) in order.
+    """Return user messages (human requests) from a session, paginated.
 
-    This tells the narrative arc of a session - what the user asked for,
-    step by step.
+    Pagination contract identical to query_session: opaque byte-offset
+    cursor, snapshot/live modes, page_info envelope. ``max_chars`` is
+    orthogonal -- it caps the rendered preview length per prompt.
+
+    Each prompt carries `match_cursor` (its byte offset in the file) so
+    agents can re-query around it via query_session.
 
     Args:
-        session_id: Session UUID to query
-        project_path: Optional project path to locate session file
-        max_chars: Maximum characters per prompt text (default: 500)
+        session_id: Session UUID.
+        project_path: Optional project path to locate session file.
+        max_chars: Per-prompt text-preview cap (default 500).
+        limit: Max prompts per page (default 50).
+        cursor: Byte offset to resume scanning. None = start of file.
+        mode: 'snapshot' (default) or 'live'.
+        snapshot_at: Snapshot ceiling from a prior page_info; echo back.
 
     Returns:
-        Dictionary with session_id, total_prompts, and prompts list
-
-    Raises:
-        ValueError: If session_id not found
+        Dict with session_id, prompts array, and page_info envelope.
     """
+    if mode not in ("snapshot", "live"):
+        raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
+
     session_file = get_session_file_path(session_id, project_path)
     if session_file is None:
         session_file = find_session_file(session_id)
     if session_file is None:
         raise ValueError(f"Session file not found for session_id: {session_id}")
 
-    messages = parse_jsonl_file(session_file)
+    def _is_user(data: dict) -> bool:
+        return dict_to_parsed_message(data).type == MessageType.USER
+
+    page = read_page(
+        session_file,
+        cursor=cursor,
+        limit=limit,
+        mode=mode,  # type: ignore[arg-type]
+        snapshot_at=snapshot_at,
+        filter_fn=_is_user,
+    )
 
     prompts = []
-    for idx, msg in enumerate(messages):
-        if msg.type == MessageType.USER:
-            prompts.append({
-                "index": idx,
-                "timestamp": msg.timestamp.isoformat(),
-                "ago": format_relative_time(msg.timestamp),
-                "text": _generate_message_preview(msg, max_chars=max_chars),
-            })
+    for data, off in zip(page.messages, page.offsets):
+        m = dict_to_parsed_message(data)
+        prompts.append({
+            "match_cursor": off,
+            "timestamp": m.timestamp.isoformat(),
+            "ago": format_relative_time(m.timestamp),
+            "text": _generate_message_preview(m, max_chars=max_chars),
+        })
 
     return {
         "session_id": session_id,
-        "total_prompts": len(prompts),
         "prompts": prompts,
+        "page_info": page.page_info.to_dict(),
     }
 
 

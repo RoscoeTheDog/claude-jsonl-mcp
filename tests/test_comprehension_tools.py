@@ -362,89 +362,81 @@ class TestSearchSession:
 
     def test_substring_match_in_user_text(self):
         result = self._search(build_session(), query="login bug")
-        assert result["total_matches"] >= 1
-        # The user message "Fix the login bug in auth.py" should match
-        match_indices = [m["index"] for m in result["messages"] if m["is_match"]]
-        assert 0 in match_indices
+        assert len(result["matches"]) >= 1
+        # The first user message "Fix the login bug in auth.py" should match.
+        types = [m["type"] for m in result["matches"]]
+        assert "user" in types
 
     def test_substring_match_in_tool_input(self):
         result = self._search(build_session(), query="auth.py")
-        assert result["total_matches"] >= 1
-        # Tool use with file_path="/src/auth.py" should match
-        match_types = [m["type"] for m in result["messages"] if m["is_match"]]
-        assert "tool_use" in match_types
+        assert len(result["matches"]) >= 1
+        types = [m["type"] for m in result["matches"]]
+        assert "tool_use" in types
 
     def test_substring_match_in_tool_result(self):
         result = self._search(build_session(), query="old_string not found")
-        assert result["total_matches"] >= 1
-        match_indices = [m["index"] for m in result["messages"] if m["is_match"]]
-        assert 5 in match_indices  # The error tool_result
+        assert len(result["matches"]) >= 1
+        types = [m["type"] for m in result["matches"]]
+        assert "tool_result" in types
 
     def test_no_matches_returns_empty(self):
         result = self._search(build_session(), query="nonexistent_xyz_term")
-        assert result["total_matches"] == 0
-        assert result["messages"] == []
+        assert result["matches"] == []
+        assert result["page_info"]["page_messages"] == 0
 
     def test_regex_search(self):
         result = self._search(build_session(), query=r"def \w+\(\)", regex=True)
-        assert result["total_matches"] >= 1
+        assert len(result["matches"]) >= 1
 
     def test_case_insensitivity(self):
         result = self._search(build_session(), query="LOGIN BUG")
-        assert result["total_matches"] >= 1
+        assert len(result["matches"]) >= 1
 
-    def test_context_messages(self):
-        result = self._search(build_session(), query="old_string not found", context_messages=1)
-        assert result["total_matches"] >= 1
-        # Should include context messages around index 5
-        indices = [m["index"] for m in result["messages"]]
-        assert 4 in indices  # one before
-        assert 5 in indices  # the match
-        assert 6 in indices  # one after
-        # Verify is_match flags
-        for m in result["messages"]:
-            if m["index"] == 5:
-                assert m["is_match"] is True
-            elif m["index"] in (4, 6):
-                assert m["is_match"] is False
+    def test_match_cursor_present_and_monotonic(self):
+        # Replaces test_context_messages -- context now comes from a separate
+        # query_session(cursor=match_cursor) call. We verify the cursor is
+        # exposed and points back into the file in order.
+        result = self._search(build_session(), query="auth.py")
+        assert len(result["matches"]) >= 2
+        cursors = [m["match_cursor"] for m in result["matches"]]
+        assert cursors == sorted(cursors)
+        assert all(c >= 0 for c in cursors)
 
-    def test_max_results_caps_output(self):
-        result = self._search(build_session(), query="test-session", max_results=2)
-        # "test-session" appears in every message's sessionId via searchable text
-        # But sessionId is in the raw content dict, not in text blocks
-        # Let's use a term that appears in multiple messages
-        result = self._search(build_session(), query="auth.py", max_results=2)
-        assert result["total_matches"] <= 2
+    def test_limit_caps_output(self):
+        result = self._search(build_session(), query="auth.py", limit=2)
+        assert len(result["matches"]) <= 2
 
     def test_message_types_filter(self):
         result = self._search(
             build_session(), query="login", message_types=["user"]
         )
-        # Only user messages should be searched
-        for m in result["messages"]:
-            if m["is_match"]:
-                assert m["type"] == "user"
+        for m in result["matches"]:
+            assert m["type"] == "user"
 
     def test_invalid_regex_raises(self):
         with pytest.raises(ValueError, match="Invalid regex"):
             self._search(build_session(), query="[invalid", regex=True)
 
-    def test_total_session_messages_count(self):
+    def test_file_state_in_page_info(self):
+        # Replaces test_total_session_messages_count: pagination envelope
+        # carries file_state so agents can budget without an extra call.
         result = self._search(build_session(), query="login")
-        assert result["total_session_messages"] == 15
+        fs = result["page_info"]["file_state"]
+        assert fs["size_bytes"] > 0
+        assert fs["mtime"]
 
     def test_compact_format(self):
         result = self._search(build_session(), query="login", format="compact")
-        assert result["total_matches"] >= 1
-        msg = result["messages"][0]
+        assert len(result["matches"]) >= 1
+        msg = result["matches"][0]
         assert "timestamp" in msg
         assert "session_id" in msg
-        assert "index" in msg
+        assert "match_cursor" in msg
 
     def test_full_format(self):
         result = self._search(build_session(), query="login", format="full")
-        assert result["total_matches"] >= 1
-        msg = result["messages"][0]
+        assert len(result["matches"]) >= 1
+        msg = result["matches"][0]
         assert "content" in msg
         assert "timestamp" in msg
 
@@ -457,27 +449,35 @@ class TestSearchSession:
 
 
 class TestGetSessionSummary:
-    def _summarize(self, messages):
+    # Default response is cheap (counts + duration + tools_used). Tests
+    # that need the opt-in arrays explicitly request them via include=.
+    ALL_INCLUDES = [
+        "counts", "duration", "tools_used",
+        "user_prompts", "files_modified", "files_read", "errors",
+    ]
+
+    def _summarize(self, messages, **kwargs):
         """Helper: create session file, run summary, cleanup."""
         session_file = create_test_session(messages)
         import claude_jsonl_mcp.server as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
-            return get_session_summary(session_id="test")
+            return get_session_summary(session_id="test", **kwargs)
         finally:
             srv.find_session_file = original
             session_file.unlink()
 
     def test_empty_session(self):
-        result = self._summarize([])
+        result = self._summarize([], include=self.ALL_INCLUDES)
         assert result["duration"]["start"] is None
         assert result["message_counts"]["user"] == 0
-        assert result["user_prompts"] == []
+        assert result["user_prompts"]["items"] == []
+        assert result["user_prompts"]["total"] == 0
         assert result["tools_used"] == {}
-        assert result["files_modified"] == []
-        assert result["files_read"] == []
-        assert result["errors"] == []
+        assert result["files_modified"]["items"] == []
+        assert result["files_read"]["items"] == []
+        assert result["errors"]["items"] == []
 
     def test_message_counts(self):
         result = self._summarize(build_session())
@@ -498,21 +498,22 @@ class TestGetSessionSummary:
         assert tools["Write"] == 1
 
     def test_files_read_extracted(self):
-        result = self._summarize(build_session())
-        assert "/src/auth.py" in result["files_read"]
-        assert "/tests/test_auth.py" in result["files_read"]
+        result = self._summarize(build_session(), include=self.ALL_INCLUDES)
+        items = result["files_read"]["items"]
+        assert "/src/auth.py" in items
+        assert "/tests/test_auth.py" in items
 
     def test_files_modified_extracted(self):
-        result = self._summarize(build_session())
-        assert "/src/auth.py" in result["files_modified"]
-        assert "/src/logout.py" in result["files_modified"]
+        result = self._summarize(build_session(), include=self.ALL_INCLUDES)
+        items = result["files_modified"]["items"]
+        assert "/src/auth.py" in items
+        assert "/src/logout.py" in items
 
     def test_errors_extracted(self):
-        result = self._summarize(build_session())
-        assert len(result["errors"]) == 1
-        error = result["errors"][0]
-        assert error["index"] == 5
-        assert "old_string not found" in error["preview"]
+        result = self._summarize(build_session(), include=self.ALL_INCLUDES)
+        errors = result["errors"]["items"]
+        assert len(errors) == 1
+        assert "old_string not found" in errors[0]["preview"]
 
     def test_duration_calculated(self):
         result = self._summarize(build_session())
@@ -522,8 +523,8 @@ class TestGetSessionSummary:
         assert dur["seconds"] == 13 * 60  # last meaningful msg at _ts(13)
 
     def test_user_prompts_extracted(self):
-        result = self._summarize(build_session())
-        prompts = result["user_prompts"]
+        result = self._summarize(build_session(), include=self.ALL_INCLUDES)
+        prompts = result["user_prompts"]["items"]
         assert len(prompts) == 2
         assert "login bug" in prompts[0]["preview"]
         assert "logout" in prompts[1]["preview"]
@@ -531,6 +532,34 @@ class TestGetSessionSummary:
     def test_session_id_returned(self):
         result = self._summarize(build_session())
         assert result["session_id"] == "test"
+
+    def test_default_response_excludes_arrays(self):
+        # Cheap-by-default: agents must opt in to potentially-large arrays.
+        result = self._summarize(build_session())
+        assert "user_prompts" not in result
+        assert "files_modified" not in result
+        assert "files_read" not in result
+        assert "errors" not in result
+        assert "tools_used" in result   # cheap, on by default
+        assert "message_counts" in result
+        assert "duration" in result
+        assert "file_state" in result   # always present
+
+    def test_array_limit_truncates_with_marker(self):
+        # Manufacture > limit modified files by reusing build_session and
+        # asking for a limit of 1 -- the existing fixture has 2 distinct
+        # modified paths.
+        result = self._summarize(
+            build_session(), include=["files_modified"], array_limit=1,
+        )
+        fm = result["files_modified"]
+        assert fm["truncated"] is True
+        assert len(fm["items"]) == 1
+        assert fm["total"] >= 2
+
+    def test_invalid_include_raises(self):
+        with pytest.raises(ValueError, match="Invalid include"):
+            self._summarize(build_session(), include=["bogus_section"])
 
 
 # ========== get_user_prompts tests ==========
@@ -550,9 +579,9 @@ class TestGetUserPrompts:
             session_file.unlink()
 
     def test_returns_only_user_messages(self):
+        # tool_results have raw type "user" but are filtered out by the
+        # MessageType.USER predicate.
         result = self._get_prompts(build_session())
-        # Should return 2 user prompts (not tool_results which are also type: "user")
-        assert result["total_prompts"] == 2
         assert len(result["prompts"]) == 2
 
     def test_prompt_text_content(self):
@@ -561,15 +590,20 @@ class TestGetUserPrompts:
         assert "Fix the login bug in auth.py" in texts[0]
         assert "Now add a logout feature" in texts[1]
 
-    def test_correct_indices(self):
+    def test_match_cursors_monotonic(self):
+        # Replaces test_correct_indices: list-position indices are gone;
+        # what matters is each prompt carries a byte-offset cursor
+        # pointing back to its location in the file, in file order.
         result = self._get_prompts(build_session())
-        indices = [p["index"] for p in result["prompts"]]
-        assert indices == [0, 11]
+        cursors = [p["match_cursor"] for p in result["prompts"]]
+        assert cursors == sorted(cursors)
+        assert all(c >= 0 for c in cursors)
 
     def test_empty_session(self):
         result = self._get_prompts([])
-        assert result["total_prompts"] == 0
         assert result["prompts"] == []
+        assert result["page_info"]["page_messages"] == 0
+        assert result["page_info"]["has_more"] is False
 
     def test_max_chars_truncation(self):
         long_text = "x" * 1000
@@ -612,7 +646,7 @@ class TestGetUserPrompts:
             }
         ]
         result = self._get_prompts(messages)
-        assert result["total_prompts"] == 0
+        assert result["prompts"] == []
 
 
 # ========== get_session_status detail tier tests ==========
@@ -632,9 +666,9 @@ class TestGetSessionStatusDetail:
             session_file.unlink()
 
     def test_default_detail_is_status(self):
-        """Default detail tier returns only session_id, status, last_activity."""
+        """Default detail tier returns minimal fields + file_state for cheap polling."""
         result = self._get_status(build_session())
-        assert set(result.keys()) == {"session_id", "status", "last_activity"}
+        assert set(result.keys()) == {"session_id", "status", "last_activity", "file_state"}
 
     def test_status_tier_minimal_fields(self):
         result = self._get_status(build_session(), detail="status")
@@ -678,7 +712,7 @@ class TestGetSessionStatusDetail:
 
     def test_empty_session_status_tier(self):
         result = self._get_status([], detail="status")
-        assert set(result.keys()) == {"session_id", "status", "last_activity"}
+        assert set(result.keys()) == {"session_id", "status", "last_activity", "file_state"}
         assert result["status"] == "unknown"
         assert result["last_activity"] == "never"
 

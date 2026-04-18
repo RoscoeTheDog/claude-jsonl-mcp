@@ -303,6 +303,53 @@ def detect_message_type(data: dict) -> MessageType:
     return MessageType.UNKNOWN
 
 
+def dict_to_parsed_message(data: dict) -> ParsedMessage:
+    """Convert a single raw JSONL record (dict) into a ParsedMessage.
+
+    Used by both the bulk file parser and the cursor-based pagination
+    reader so type detection / timestamp / tool extraction stay in one
+    place.
+    """
+    msg_type = detect_message_type(data)
+
+    timestamp_str = data.get('timestamp', data.get('createdAt', ''))
+    try:
+        timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+    except (ValueError, AttributeError):
+        timestamp = datetime.now(timezone.utc)
+
+    session_id = data.get('sessionId', data.get('session_id', ''))
+
+    tool_name = None
+    tool_id = None
+
+    if msg_type == MessageType.TOOL_USE:
+        content = get_message_content(data)
+        if isinstance(content, list):
+            for item in content:
+                if isinstance(item, dict) and item.get('type') == 'tool_use':
+                    tool_name = item.get('name')
+                    tool_id = item.get('id')
+                    break
+
+    if msg_type == MessageType.TOOL_RESULT:
+        content = get_message_content(data)
+        if isinstance(content, list):
+            for item in content:
+                if isinstance(item, dict) and item.get('type') == 'tool_result':
+                    tool_id = item.get('tool_use_id')
+                    break
+
+    return ParsedMessage(
+        type=msg_type,
+        timestamp=timestamp,
+        session_id=session_id,
+        content=data,
+        tool_name=tool_name,
+        tool_id=tool_id,
+    )
+
+
 def parse_jsonl_file(file_path: Path) -> list[ParsedMessage]:
     """Parse a JSONL session file into structured messages.
 
@@ -335,47 +382,6 @@ def parse_jsonl_file(file_path: Path) -> list[ParsedMessage]:
                 logger.warning(f"Skipping malformed JSON at line {line_num}: {e}")
                 continue
 
-            # Extract common fields
-            msg_type = detect_message_type(data)
-
-            # Parse timestamp
-            timestamp_str = data.get('timestamp', data.get('createdAt', ''))
-            try:
-                timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
-            except (ValueError, AttributeError):
-                timestamp = datetime.now(timezone.utc)
-
-            # Extract session_id
-            session_id = data.get('sessionId', data.get('session_id', ''))
-
-            # Extract tool information for tool_use messages
-            tool_name = None
-            tool_id = None
-
-            if msg_type == MessageType.TOOL_USE:
-                content = get_message_content(data)
-                if isinstance(content, list):
-                    for item in content:
-                        if isinstance(item, dict) and item.get('type') == 'tool_use':
-                            tool_name = item.get('name')
-                            tool_id = item.get('id')
-                            break
-
-            if msg_type == MessageType.TOOL_RESULT:
-                content = get_message_content(data)
-                if isinstance(content, list):
-                    for item in content:
-                        if isinstance(item, dict) and item.get('type') == 'tool_result':
-                            tool_id = item.get('tool_use_id')
-                            break
-
-            messages.append(ParsedMessage(
-                type=msg_type,
-                timestamp=timestamp,
-                session_id=session_id,
-                content=data,
-                tool_name=tool_name,
-                tool_id=tool_id
-            ))
+            messages.append(dict_to_parsed_message(data))
 
     return messages
