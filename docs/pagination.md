@@ -78,7 +78,8 @@ Every paginated response has a `page_info` field with this shape:
   "file_state": {
     "size_bytes": 339862,
     "mtime": "2026-04-18T04:50:05.624000+00:00"
-  }
+  },
+  "stop_reason": "limit"
 }
 ```
 
@@ -92,6 +93,7 @@ Every paginated response has a `page_info` field with this shape:
 | `page_bytes` / `page_messages` | Size of this page. |
 | `page_hash` | SHA1 of the raw line bytes returned. Useful for retry idempotency / dedup. |
 | `file_state.size_bytes` / `file_state.mtime` | Cheap ETag. If unchanged since your last call, the file hasn't grown -- you can skip re-querying. |
+| `stop_reason` (v0.4.0) | Why THIS page ended: `eof` (done -- reached ceiling/EOF), `limit` (message limit), `scan_cap` (raw-scan byte cap), `response_budget` (accumulated payload hit `max_response_bytes`). Anything other than `eof` implies `has_more=True`. |
 
 ## Filter semantics
 
@@ -171,3 +173,45 @@ Non-breaking additions in v0.3:
 - `validate_dispatch` docstring documents the
   `file_state.size_bytes` -> `query_session(cursor=..., mode="live")`
   pattern for fetching just-delivered messages.
+
+## v0.4.0 changes (text tier + anti-full-log guardrails)
+
+See ADR-013 for rationale. Summary:
+
+- **`format="text"`** on `query_session` / `search_session`: FULL
+  extracted text per record (prose, tool inputs, tool-result text) with
+  none of the raw-record envelope (usage blocks, thinking signatures,
+  parent UUIDs). This is the intended tier for reading what happened in
+  a session; `full` is for drilling into single records. `query_session`
+  additionally takes `include_thinking=True` to include thinking-block
+  content (signatures never).
+- **`max_response_bytes`** (default 65536) on both tools: total-page
+  payload budget for content-bearing formats (`text`/`full`). The page
+  ends early at the budget with `page_info.stop_reason="response_budget"`;
+  at least one message is always returned. This is the guard that stops
+  `limit x max_message_bytes` from multiplying into a multi-MB response.
+- **`page_info.stop_reason`** on every paginated envelope (see table).
+- **`match_cursor` on every `query_session` row** (all formats), matching
+  search_session/get_user_prompts -- any row can be re-fetched whole via
+  `cursor=match_cursor, limit=1, format='full', max_message_bytes=None`.
+- **Self-describing truncation**: summary/text rows that were cut carry
+  `preview_truncated`/`text_truncated` + `full_chars`; responses with any
+  truncation carry a top-level `hint` naming the escalation path.
+- **Match-centered search previews**: `search_session` summary previews
+  center on the first match occurrence (head-of-message previews could
+  miss the hit entirely) and carry `match_count`.
+- **Facet-aware `message_types`**: `"assistant"` also matches assistant
+  records whose prose shares a record with a `tool_use` block (the
+  derived type collapses those to `tool_use` only); `"user"` likewise
+  for records with real user content.
+- **Timestamp honesty**: records without a parseable timestamp render
+  `ago: null` / `timestamp: null` instead of a `now()` fallback that
+  displayed months-old records as "0s ago".
+- **`max_message_bytes` fix**: the v0.3 cap checked top-level `content`,
+  which Claude Code records don't use (payload lives at
+  `message.content`) -- it never fired in practice. It now measures the
+  whole serialized record.
+- `wait_for_activity_tool(since_cursor=...)` is now implemented
+  (size-based wait; was documented-but-inert in v0.3).
+- `query_session.project_path` is now optional (falls back to scanning
+  `~/.claude/projects/`, matching every other tool).

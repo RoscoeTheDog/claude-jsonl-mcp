@@ -745,10 +745,221 @@ def _extract_searchable_text(message) -> str:
     return ' '.join(text_parts)
 
 
+def _ago(message) -> Optional[str]:
+    """Relative-time string, honest about missing timestamps.
+
+    Records without a parseable timestamp carry a now() fallback for sort
+    stability; rendering that as "0s ago" misleads (observed live: months-old
+    records displaying as just-written). Return None instead.
+    """
+    if getattr(message, "timestamp_missing", False):
+        return None
+    return format_relative_time(message.timestamp)
+
+
+def _ts(message) -> Optional[str]:
+    """ISO timestamp, or None when the record had no parseable timestamp."""
+    if getattr(message, "timestamp_missing", False):
+        return None
+    return message.timestamp.isoformat()
+
+
+def _extract_text_blocks(message, include_thinking: bool = False) -> str:
+    """Render a message's content as readable text, whole, envelope-free.
+
+    This is the `format="text"` extractor: full prose and tool activity
+    WITHOUT the raw-record noise (usage envelopes, thinking signature
+    blobs, parent UUIDs). Block rendering:
+        text        -> the text verbatim
+        thinking    -> skipped unless include_thinking (signature never)
+        tool_use    -> [tool_use:Name] {input json}
+        tool_result -> [tool_result] / [tool_result:error] + text content
+        image       -> [image]
+    Blocks join with newlines.
+    """
+    content = get_message_content(message.content)
+    if isinstance(content, str):
+        return content
+
+    parts = []
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            if not isinstance(item, dict):
+                continue
+            btype = item.get('type')
+            if btype == 'text':
+                text = item.get('text', '')
+                if text:
+                    parts.append(text)
+            elif btype == 'thinking':
+                if include_thinking:
+                    thinking = item.get('thinking', '')
+                    if thinking:
+                        parts.append(f"[thinking]\n{thinking}")
+            elif btype == 'tool_use':
+                name = item.get('name', '?')
+                tool_input = item.get('input', {})
+                parts.append(
+                    f"[tool_use:{name}] "
+                    f"{json.dumps(tool_input, ensure_ascii=False)}"
+                )
+            elif btype == 'tool_result':
+                tag = '[tool_result:error]' if item.get('is_error') else '[tool_result]'
+                tool_content = item.get('content', '')
+                if isinstance(tool_content, str):
+                    parts.append(f"{tag} {tool_content}")
+                elif isinstance(tool_content, list):
+                    inner = []
+                    for c in tool_content:
+                        if isinstance(c, dict) and c.get('type') == 'text':
+                            inner.append(c.get('text', ''))
+                        elif isinstance(c, dict) and c.get('type') == 'image':
+                            inner.append('[image]')
+                        elif isinstance(c, str):
+                            inner.append(c)
+                    parts.append(f"{tag} {' '.join(inner)}")
+                else:
+                    parts.append(f"{tag} {tool_content}")
+            elif btype == 'image':
+                parts.append('[image]')
+
+    return '\n'.join(parts)
+
+
+def _capped_text(text: str, max_chars: Optional[int]) -> tuple[str, bool, int]:
+    """Cap text at max_chars. Returns (text, was_truncated, full_chars)."""
+    full_chars = len(text)
+    if max_chars is None or full_chars <= max_chars:
+        return text, False, full_chars
+    return text[:max_chars], True, full_chars
+
+
+def _preview_meta(message, max_chars: int = 100) -> tuple[str, bool, int]:
+    """Preview + self-describing truncation meta.
+
+    Returns (preview, was_truncated, full_chars) so callers can attach
+    `preview_truncated` / `full_chars` fields when (and only when) content
+    was actually cut. A bare "..." tail is indistinguishable from prose;
+    the explicit fields are what tell an agent to escalate to
+    format="text" / "full" instead of concluding the data isn't there.
+    """
+    content = get_message_content(message.content)
+    text_parts = []
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict):
+                if item.get('type') == 'text':
+                    text_parts.append(item.get('text', ''))
+                elif item.get('type') == 'tool_use':
+                    tool_input = item.get('input', {})
+                    if tool_input:
+                        text_parts.append(str(tool_input))
+                elif item.get('type') == 'tool_result':
+                    tool_content = item.get('content', '')
+                    if isinstance(tool_content, str):
+                        text_parts.append(tool_content)
+                    elif isinstance(tool_content, list):
+                        for c in tool_content:
+                            if isinstance(c, dict) and c.get('type') == 'text':
+                                text_parts.append(c.get('text', ''))
+    elif isinstance(content, str):
+        text_parts.append(content)
+
+    full_text = ' '.join(text_parts).strip()
+    if len(full_text) <= max_chars:
+        return full_text, False, len(full_text)
+    return full_text[:max_chars] + '...', True, len(full_text)
+
+
+def _match_window(text: str, query_lower: str, pattern, window: int = 200) -> tuple[str, int]:
+    """Center a preview on the FIRST match and count occurrences.
+
+    A head-of-message preview can miss the hit entirely (the match may sit
+    at char 40,000 of a large tool_result), which forces a drill-down per
+    row just to see WHY it matched. Returns (preview_centered_on_match,
+    match_count). Falls back to a head preview when the match cannot be
+    located (should not happen for rows the filter accepted).
+    """
+    if pattern is not None:
+        matches = pattern.findall(text)
+        match_count = len(matches)
+        m = pattern.search(text)
+        pos = m.start() if m else -1
+    else:
+        lowered = text.lower()
+        match_count = lowered.count(query_lower)
+        pos = lowered.find(query_lower)
+
+    if pos < 0:
+        head = text[:window]
+        return (head + '...' if len(text) > window else head), match_count
+
+    lead = window // 3
+    start = max(0, pos - lead)
+    end = min(len(text), start + window)
+    snippet = text[start:end]
+    prefix = '...' if start > 0 else ''
+    suffix = '...' if end < len(text) else ''
+    return f"{prefix}{snippet}{suffix}", match_count
+
+
+def _record_matches_types(data: dict, msg, type_values: Optional[set]) -> bool:
+    """Facet-aware message_types matching.
+
+    The derived type collapses mixed records: an assistant record that
+    contains BOTH prose and a tool_use classifies as tool_use only, so
+    message_types=["assistant"] silently drops assistant prose that shares
+    a record with a tool call (and symmetrically for user/tool_result).
+    Match against the record's FACETS instead: the derived type, plus
+    "assistant" when a raw assistant record carries a text block, plus
+    "user" when a raw user record carries non-tool_result content.
+    """
+    if type_values is None:
+        return True
+    if msg.type.value in type_values:
+        return True
+
+    raw_type = data.get('type')
+    if raw_type == 'assistant' and 'assistant' in type_values:
+        content = get_message_content(data)
+        if isinstance(content, list):
+            for item in content:
+                if isinstance(item, dict) and item.get('type') == 'text' and item.get('text'):
+                    return True
+    if raw_type == 'user' and 'user' in type_values:
+        content = get_message_content(data)
+        if isinstance(content, str) and content:
+            return True
+        if isinstance(content, list):
+            for item in content:
+                if isinstance(item, dict) and item.get('type') == 'text' and item.get('text'):
+                    return True
+    return False
+
+
+def _content_hint(format: str, truncated_count: int) -> Optional[str]:
+    """One-line, in-band escalation hint. Present ONLY when something was cut."""
+    if truncated_count == 0:
+        return None
+    if format == "summary":
+        return (
+            f"{truncated_count} preview(s) truncated (full_chars given per row); "
+            "use format='text' for full extracted text, or re-query one row via "
+            "cursor=<row match_cursor>, limit=1, format='full'."
+        )
+    return (
+        f"{truncated_count} message(s) capped at max_message_bytes; drill into one "
+        "via cursor=<row match_cursor>, limit=1, max_message_bytes=None."
+    )
+
+
 @mcp.tool()
 def query_session(
-    project_path: str,
     session_id: str,
+    project_path: Optional[str] = None,
     message_types: Optional[list[str]] = None,
     since_timestamp: Optional[str] = None,
     format: str = "summary",
@@ -757,8 +968,19 @@ def query_session(
     mode: str = "snapshot",
     snapshot_at: Optional[int] = None,
     max_message_bytes: Optional[int] = 65536,
+    max_response_bytes: int = 65536,
+    include_thinking: bool = False,
 ) -> dict:
-    """Query messages from a Claude Code session JSONL file (paginated).
+    """Query session messages (paginated). Formats: summary (previews) |
+    text (FULL extracted text, no envelope noise — the archaeology tier) |
+    full (raw records, capped) | compact (metadata only, no content).
+
+    Never page through a whole session in format='full' to "read the log" —
+    that is what format='text' plus filters is for; 'full' is for drilling
+    into specific records (cursor=<row match_cursor>, limit=1). Responses in
+    content-bearing formats are budgeted (max_response_bytes), so a single
+    call can never return a multi-MB page; page_info.stop_reason says why a
+    page ended ("eof" means done; anything else means stopped early).
 
     Cursor pagination contract (see also docs/pagination.md):
         - Cursor is an opaque byte offset; agents echo it back as-is.
@@ -773,51 +995,63 @@ def query_session(
           ceiling. Filter mismatches (message_types / since_timestamp)
           still advance the cursor, so an empty page with has_more=True
           is valid.
+        - Every returned row carries `match_cursor` (its byte offset);
+          re-query with cursor=match_cursor, limit=1 to drill into it.
 
     Args:
-        project_path: Absolute path to the project directory.
         session_id: Session identifier (e.g., '20250131_103045').
+        project_path: Absolute path to the project directory. Optional —
+            when omitted, the server scans ~/.claude/projects/ for the
+            session (same fallback as search_session/get_user_prompts).
         message_types: Filter to these message types (user, assistant,
             tool_use, tool_result, queue-operation, system,
             file-history-snapshot). None/empty returns all types.
+            Facet-aware: "assistant" also matches assistant records whose
+            prose shares a record with a tool_use (and "user" likewise),
+            so a prose filter cannot silently drop mixed records.
         since_timestamp: ISO8601 timestamp; only messages at-or-after.
-        format: Output format - 'summary' (token-efficient), 'compact'
-            (essential fields), or 'full' (complete data).
+        format: 'summary' | 'text' | 'full' | 'compact' (see first line).
         cursor: Byte offset to resume from. None = start of file.
         limit: Max messages per page (default 50).
         mode: 'snapshot' (default; pin to first-call EOF) or 'live'
             (read to current EOF on every call).
         snapshot_at: Snapshot ceiling from a prior page_info; echo back
             on subsequent calls in snapshot mode.
-        max_message_bytes: When format='full', messages whose serialized
-            content exceeds this cap are truncated with a sentinel:
-            {"_truncated": True, "_preview": str, "_original_bytes": N}.
-            Default 64 KB protects agent context from single large
-            tool_results. Pass None to disable (escape hatch: pair with
-            cursor=match_cursor, limit=1 to drill into a specific message).
+        max_message_bytes: Per-message content cap for format='full'
+            (sentinel: {"_truncated": True, "_preview": str,
+            "_original_bytes": N}) and per-message text cap for
+            format='text' (fields: text_truncated, full_chars). Default
+            64 KB. Pass None to disable for a single-record drill-down.
+        max_response_bytes: Total-page payload budget for content-bearing
+            formats (text/full). The page ends early once accumulated
+            content crosses it (page_info.stop_reason="response_budget");
+            at least one message is always returned. Default 64 KB. Raise
+            it deliberately if you truly need bigger pages.
+        include_thinking: format='text' only — include thinking-block
+            CONTENT (signatures are never included). Default False.
 
     Returns:
-        Dict with `messages` array and `page_info` envelope.
+        Dict with `messages` array and `page_info` envelope; a `hint` key
+        appears only when content was truncated, naming the escalation path.
 
     Raises:
-        ValueError: If project_path / session_id / mode / format invalid.
+        ValueError: If session_id / mode / format invalid.
         FileNotFoundError: If session file doesn't exist.
     """
-    if not project_path:
-        raise ValueError("project_path cannot be empty")
     if not session_id:
         raise ValueError("session_id cannot be empty")
-    if format not in ("summary", "compact", "full"):
-        raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
+    if format not in ("summary", "compact", "full", "text"):
+        raise ValueError(
+            f"Invalid format: {format}. Must be 'summary', 'text', 'full', or 'compact'"
+        )
     if mode not in ("snapshot", "live"):
         raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
 
-    encoded_path = encode_project_path(project_path)
-    home_dir = Path.home()
-    session_file = home_dir / ".claude" / "projects" / encoded_path / f"{session_id}.jsonl"
-
-    if not session_file.exists():
-        raise FileNotFoundError(f"Session file not found: {session_file}")
+    session_file = get_session_file_path(session_id, project_path)
+    if session_file is None:
+        session_file = find_session_file(session_id)
+    if session_file is None:
+        raise FileNotFoundError(f"Session file not found for session_id: {session_id}")
 
     # Compose filter predicate over the raw JSONL dict.
     type_values = set(message_types) if message_types else None
@@ -830,12 +1064,13 @@ def query_session(
 
     def _filter(data: dict) -> bool:
         msg = dict_to_parsed_message(data)
-        if type_values is not None and msg.type.value not in type_values:
+        if not _record_matches_types(data, msg, type_values):
             return False
         if cutoff is not None and msg.timestamp < cutoff:
             return False
         return True
 
+    content_bearing = format in ("full", "text")
     page = read_page(
         session_file,
         cursor=cursor,
@@ -845,53 +1080,93 @@ def query_session(
         filter_fn=_filter,
         max_message_bytes=max_message_bytes,
         apply_message_cap=(format == "full"),
+        response_byte_budget=(max_response_bytes if content_bearing else None),
     )
 
     parsed = [dict_to_parsed_message(d) for d in page.messages]
+    truncated_count = 0
 
     if format == "summary":
-        msgs = [
-            {
+        msgs = []
+        for m, off in zip(parsed, page.offsets):
+            preview, was_cut, full_chars = _preview_meta(m)
+            row = {
+                "match_cursor": off,
                 "type": m.type.value,
                 "tool": m.tool_name if m.tool_name else None,
-                "ago": format_relative_time(m.timestamp),
-                "preview": _generate_message_preview(m),
+                "timestamp": _ts(m),
+                "ago": _ago(m),
+                "preview": preview,
                 "success": (
                     _get_tool_result_success(m)
                     if m.type == MessageType.TOOL_RESULT
                     else None
                 ),
             }
-            for m in parsed
-        ]
+            if was_cut:
+                row["preview_truncated"] = True
+                row["full_chars"] = full_chars
+                truncated_count += 1
+            msgs.append(row)
+    elif format == "text":
+        msgs = []
+        for m, off in zip(parsed, page.offsets):
+            text = _extract_text_blocks(m, include_thinking=include_thinking)
+            text, was_cut, full_chars = _capped_text(text, max_message_bytes)
+            row = {
+                "match_cursor": off,
+                "type": m.type.value,
+                "tool": m.tool_name if m.tool_name else None,
+                "timestamp": _ts(m),
+                "ago": _ago(m),
+                "text": text,
+                "success": (
+                    _get_tool_result_success(m)
+                    if m.type == MessageType.TOOL_RESULT
+                    else None
+                ),
+            }
+            if was_cut:
+                row["text_truncated"] = True
+                row["full_chars"] = full_chars
+                truncated_count += 1
+            msgs.append(row)
     elif format == "compact":
         msgs = [
             {
+                "match_cursor": off,
                 "type": m.type.value,
-                "timestamp": m.timestamp.isoformat(),
+                "timestamp": _ts(m),
                 "session_id": m.session_id,
                 "tool_name": m.tool_name,
                 "tool_id": m.tool_id,
             }
-            for m in parsed
+            for m, off in zip(parsed, page.offsets)
         ]
     else:  # full
-        msgs = [
-            {
+        msgs = []
+        for m, off in zip(parsed, page.offsets):
+            content = m.content
+            if isinstance(content.get("content"), dict) and content["content"].get("_truncated"):
+                truncated_count += 1
+            msgs.append({
+                "match_cursor": off,
                 "type": m.type.value,
-                "timestamp": m.timestamp.isoformat(),
+                "timestamp": _ts(m),
                 "session_id": m.session_id,
                 "tool_name": m.tool_name,
                 "tool_id": m.tool_id,
-                "content": m.content,
-            }
-            for m in parsed
-        ]
+                "content": content,
+            })
 
-    return {
+    result = {
         "messages": msgs,
         "page_info": page.page_info.to_dict(),
     }
+    hint = _content_hint(format, truncated_count)
+    if hint:
+        result["hint"] = hint
+    return result
 
 
 def get_session_file_path(session_id: str, project_path: Optional[str] = None) -> Optional[Path]:
@@ -1032,12 +1307,38 @@ def _validate_single_dispatch(
     level_passed = 0
     checks = []
 
-    level_checks = [
-        (1, "JSONL file exists", lambda f: check_level_1(f)),
-        (2, "queue-operation present", lambda f: check_level_2(f)),
-        (3, "sessionId matches", lambda f: check_level_3(f, session_id)),
-        (4, "user message delivered", lambda f: check_level_4(f)),
-        (5, "assistant message present", lambda f: check_level_5(f))
+    def _levels_from_single_parse(f: Optional[Path]) -> dict[int, bool]:
+        """Evaluate all five levels from ONE file parse.
+
+        The per-level check_level_* helpers each re-parse the whole file;
+        calling them per poll cycle meant up to 4 full parses per interval
+        on a growing file. One parse serves every level.
+        """
+        levels = {1: False, 2: False, 3: False, 4: False, 5: False}
+        if f is None or not f.exists():
+            return levels
+        levels[1] = True
+        try:
+            messages = parse_jsonl_file(f)
+        except Exception:
+            return levels
+        for msg in messages:
+            if msg.type == MessageType.QUEUE_OPERATION:
+                levels[2] = True
+            if msg.session_id == session_id:
+                levels[3] = True
+            if msg.type == MessageType.USER:
+                levels[4] = True
+            if msg.type == MessageType.ASSISTANT:
+                levels[5] = True
+        return levels
+
+    level_descriptions = [
+        (1, "JSONL file exists"),
+        (2, "queue-operation present"),
+        (3, "sessionId matches"),
+        (4, "user message delivered"),
+        (5, "assistant message present"),
     ]
 
     while True:
@@ -1046,16 +1347,14 @@ def _validate_single_dispatch(
             break
 
         session_file = get_session_file_path(session_id, project_path)
+        level_results = _levels_from_single_parse(session_file)
 
         current_checks = []
         current_level_passed = 0
 
-        for check_level, description, check_func in level_checks[:level]:
+        for check_level, description in level_descriptions[:level]:
             try:
-                if session_file is None:
-                    passed = False
-                else:
-                    passed = check_func(session_file)
+                passed = level_results[check_level]
 
                 current_checks.append({
                     "level": check_level,
@@ -1286,10 +1585,11 @@ async def wait_for_activity_tool(
         timeout_seconds: Max wait (default: settings.server.default_timeout_seconds).
         min_messages: Minimum new messages to wait for (default: 1).
         poll_interval: Seconds between polls.
-        since_cursor: Optional EOF byte offset from a prior page_info; if
-            given, the wait completes when file grows past this offset.
-            Otherwise, the wait completes after `min_messages` appear from
-            the moment the call started.
+        since_cursor: Optional EOF byte offset from a prior page_info /
+            file_state; when given, the wait completes as soon as the file
+            grows PAST this offset (cheap stat() polling, no re-parse) and
+            `min_messages` is ignored. Otherwise, the wait completes after
+            `min_messages` appear from the moment the call started.
 
     Returns:
         Dict with:
@@ -1310,12 +1610,40 @@ async def wait_for_activity_tool(
     if p is None:
         raise ValueError(f"Session file not found for session_id: {session_id}")
 
-    result = await wait_for_activity(
-        session_path=str(p),
-        timeout_seconds=timeout_seconds,
-        min_messages=min_messages,
-        poll_interval=poll_interval,
-    )
+    if since_cursor is not None:
+        # Size-based wait: complete when the file grows past the offset.
+        # stat() per poll -- no full-file re-parse per cycle.
+        start = time.monotonic()
+        status = "timeout"
+        while True:
+            elapsed = time.monotonic() - start
+            if p.exists() and p.stat().st_size > since_cursor:
+                status = "active"
+                break
+            if elapsed >= timeout_seconds:
+                break
+            await asyncio.sleep(poll_interval)
+
+        # Count the records that arrived past the offset (one bounded read).
+        new_messages = 0
+        if status == "active":
+            grown = read_page(p, cursor=since_cursor, mode="live", limit=1000)
+            new_messages = grown.page_info.page_messages
+
+        result: dict = {
+            "waited_seconds": round(time.monotonic() - start, 2),
+            "status": status,
+            "new_messages": new_messages,
+            "last_tool": None,
+            "since_cursor": since_cursor,
+        }
+    else:
+        result = await wait_for_activity(
+            session_path=str(p),
+            timeout_seconds=timeout_seconds,
+            min_messages=min_messages,
+            poll_interval=poll_interval,
+        )
 
     # Augment with cursor + file_state so the response composes cleanly
     # with query_session / search_session / get_user_prompts.
@@ -1325,14 +1653,6 @@ async def wait_for_activity_tool(
     else:
         result["cursor"] = None
         result["file_state"] = None
-
-    # since_cursor is documented but not currently used by the underlying
-    # wait_for_activity (which counts message-level deltas). It's included
-    # here for forward compatibility -- agents can pass it today and the
-    # server will start respecting it once wait_for_activity grows the
-    # parameter.
-    if since_cursor is not None:
-        result["since_cursor"] = since_cursor
 
     return result
 
@@ -1350,39 +1670,50 @@ def search_session(
     mode: str = "snapshot",
     snapshot_at: Optional[int] = None,
     max_message_bytes: Optional[int] = 65536,
+    max_response_bytes: int = 65536,
 ) -> dict:
-    """Search message content within a session (paginated).
+    """Search message content within a session (paginated). Formats:
+    summary (preview CENTERED ON THE MATCH + match_count) | text (full
+    extracted text of each matching record) | full (raw records, capped) |
+    compact (metadata only).
 
     Pagination contract identical to query_session: opaque byte-offset
-    cursor, snapshot/live modes, page_info envelope.
+    cursor, snapshot/live modes, page_info envelope (stop_reason says why
+    a page ended).
 
     Each returned match carries `match_cursor` -- the byte offset where
-    that record lives in the file. Use it with query_session(cursor=...)
-    to fetch surrounding context cheaply (the search tool itself does
-    not return context; that is now a separate composable call).
+    that record lives in the file. Use it with query_session(cursor=...,
+    limit=1) to fetch the record whole or its surrounding context.
 
     Args:
         session_id: Session UUID to search.
         query: Search string (case-insensitive substring by default).
-        message_types: Filter to specific message types before searching.
+        message_types: Filter to specific message types before searching
+            (facet-aware; see query_session).
         limit: Max matches per page (default 20).
-        format: Output format: "summary", "compact", "full".
+        format: "summary" | "text" | "full" | "compact" (see first line).
         regex: If True, treat query as a Python re pattern.
         project_path: Optional project path to locate session file.
         cursor: Byte offset to resume scanning from. None = start of file.
         mode: 'snapshot' (default) or 'live'.
         snapshot_at: Snapshot ceiling from a prior page_info; echo back.
-        max_message_bytes: When format='full', cap each match's content.
-            Default 64 KB; None disables (see query_session for details).
+        max_message_bytes: Per-record content cap for format='full' /
+            per-record text cap for format='text'. Default 64 KB; None
+            disables (single-record drill-down escape hatch).
+        max_response_bytes: Total-page payload budget for content-bearing
+            formats (text/full); see query_session. Default 64 KB.
 
     Returns:
-        Dict with `matches` array and `page_info` envelope.
+        Dict with `matches` array and `page_info` envelope; a `hint` key
+        appears only when content was truncated.
 
     Raises:
         ValueError: If session not found, regex invalid, or mode/format invalid.
     """
-    if format not in ("summary", "compact", "full"):
-        raise ValueError(f"Invalid format: {format}. Must be 'summary', 'compact', or 'full'")
+    if format not in ("summary", "compact", "full", "text"):
+        raise ValueError(
+            f"Invalid format: {format}. Must be 'summary', 'text', 'full', or 'compact'"
+        )
     if mode not in ("snapshot", "live"):
         raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
 
@@ -1406,13 +1737,14 @@ def search_session(
     # that paginates over MATCHES while linearly scanning the file.
     def _filter(data: dict) -> bool:
         msg = dict_to_parsed_message(data)
-        if type_values is not None and msg.type.value not in type_values:
+        if not _record_matches_types(data, msg, type_values):
             return False
         text = _extract_searchable_text(msg)
         if pattern is not None:
             return bool(pattern.search(text))
         return query_lower in text.lower()
 
+    content_bearing = format in ("full", "text")
     page = read_page(
         session_file,
         cursor=cursor,
@@ -1422,33 +1754,58 @@ def search_session(
         filter_fn=_filter,
         max_message_bytes=max_message_bytes,
         apply_message_cap=(format == "full"),
+        response_byte_budget=(max_response_bytes if content_bearing else None),
     )
 
+    truncated_count = 0
     result_matches = []
     for data, match_cursor in zip(page.messages, page.offsets):
         m = dict_to_parsed_message(data)
         if format == "summary":
+            searchable = _extract_searchable_text(m)
+            preview, match_count = _match_window(searchable, query_lower, pattern)
             entry = {
                 "match_cursor": match_cursor,
                 "type": m.type.value,
                 "tool": m.tool_name if m.tool_name else None,
-                "ago": format_relative_time(m.timestamp),
-                "preview": _generate_message_preview(m),
+                "timestamp": _ts(m),
+                "ago": _ago(m),
+                "preview": preview,
+                "match_count": match_count,
             }
+            if len(searchable) > len(preview):
+                entry["full_chars"] = len(searchable)
+        elif format == "text":
+            text = _extract_text_blocks(m)
+            text, was_cut, full_chars = _capped_text(text, max_message_bytes)
+            entry = {
+                "match_cursor": match_cursor,
+                "type": m.type.value,
+                "tool": m.tool_name if m.tool_name else None,
+                "timestamp": _ts(m),
+                "ago": _ago(m),
+                "text": text,
+            }
+            if was_cut:
+                entry["text_truncated"] = True
+                entry["full_chars"] = full_chars
+                truncated_count += 1
         elif format == "compact":
             entry = {
                 "match_cursor": match_cursor,
                 "type": m.type.value,
-                "timestamp": m.timestamp.isoformat(),
+                "timestamp": _ts(m),
                 "session_id": m.session_id,
                 "tool_name": m.tool_name,
                 "tool_id": m.tool_id,
             }
         else:  # full
+            if isinstance(m.content.get("content"), dict) and m.content["content"].get("_truncated"):
+                truncated_count += 1
             entry = {
                 "match_cursor": match_cursor,
                 "type": m.type.value,
-                "timestamp": m.timestamp.isoformat(),
+                "timestamp": _ts(m),
                 "session_id": m.session_id,
                 "tool_name": m.tool_name,
                 "tool_id": m.tool_id,
@@ -1456,11 +1813,15 @@ def search_session(
             }
         result_matches.append(entry)
 
-    return {
+    result = {
         "query": query,
         "matches": result_matches,
         "page_info": page.page_info.to_dict(),
     }
+    hint = _content_hint(format, truncated_count)
+    if hint:
+        result["hint"] = hint
+    return result
 
 
 VALID_SUMMARY_INCLUDES = {
@@ -1797,20 +2158,34 @@ def get_user_prompts(
     )
 
     prompts = []
+    truncated_count = 0
     for data, off in zip(page.messages, page.offsets):
         m = dict_to_parsed_message(data)
-        prompts.append({
+        text, was_cut, full_chars = _preview_meta(m, max_chars=max_chars)
+        row = {
             "match_cursor": off,
-            "timestamp": m.timestamp.isoformat(),
-            "ago": format_relative_time(m.timestamp),
-            "text": _generate_message_preview(m, max_chars=max_chars),
-        })
+            "timestamp": _ts(m),
+            "ago": _ago(m),
+            "text": text,
+        }
+        if was_cut:
+            row["text_truncated"] = True
+            row["full_chars"] = full_chars
+            truncated_count += 1
+        prompts.append(row)
 
-    return {
+    result = {
         "session_id": session_id,
         "prompts": prompts,
         "page_info": page.page_info.to_dict(),
     }
+    if truncated_count:
+        result["hint"] = (
+            f"{truncated_count} prompt(s) truncated at max_chars={max_chars} "
+            "(full_chars given per row); raise max_chars or re-query one via "
+            "query_session cursor=<row match_cursor>, limit=1, format='text'."
+        )
+    return result
 
 
 def _write_port_status(port: int, logs_dir) -> None:
@@ -1975,12 +2350,15 @@ def main() -> None:
 
     The server exposes 9 MCP tools:
     - query_session: Query messages from session files
+        (formats: summary | text | full | compact; response-budgeted)
     - get_session_status: Get quick status overview (batch: session_ids param)
-    - wait_for_activity_tool: Wait for new session activity
+    - wait_for_activity_tool: Wait for new session activity (message-count
+        or since_cursor size-based wait)
     - get_last_tool_call: Get last tool call and result
     - validate_dispatch: Validate subagent dispatch (batch: session_ids param)
     - list_sessions: List recent sessions
     - search_session: Search message content by substring or regex
+        (summary previews center on the match; formats as query_session)
     - get_session_summary: Get structured session overview (batch: session_ids param)
     - get_user_prompts: Get user messages in order
 

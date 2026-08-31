@@ -41,6 +41,11 @@ class ParsedMessage:
     content: dict
     tool_name: Optional[str] = None
     tool_id: Optional[str] = None
+    # True when the record carried no parseable timestamp and `timestamp`
+    # is a now() fallback (kept for stable sorting). Renderers MUST NOT
+    # present the fallback as a real time -- a months-old record would
+    # display as "0s ago".
+    timestamp_missing: bool = False
 
 
 def encode_project_path(path: str | Path) -> str:
@@ -313,10 +318,12 @@ def dict_to_parsed_message(data: dict) -> ParsedMessage:
     msg_type = detect_message_type(data)
 
     timestamp_str = data.get('timestamp', data.get('createdAt', ''))
+    timestamp_missing = False
     try:
         timestamp = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
     except (ValueError, AttributeError):
         timestamp = datetime.now(timezone.utc)
+        timestamp_missing = True
 
     session_id = data.get('sessionId', data.get('session_id', ''))
 
@@ -347,6 +354,7 @@ def dict_to_parsed_message(data: dict) -> ParsedMessage:
         content=data,
         tool_name=tool_name,
         tool_id=tool_id,
+        timestamp_missing=timestamp_missing,
     )
 
 
