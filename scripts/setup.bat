@@ -6,6 +6,14 @@ setlocal enabledelayedexpansion
 :: ============================================
 :: Unified installer/uninstaller script
 :: Calls installer.py which presents an interactive menu
+:: (menu loops until Quit; each action returns to it)
+
+:: Launcher version (this .bat only; installer.py and the package
+:: render their own versions in the menu banner)
+set "SETUP_LAUNCHER_VERSION=1.1.0"
+echo ============================================
+echo   Claude JSONL MCP Setup launcher v%SETUP_LAUNCHER_VERSION%
+echo ============================================
 
 :: Check admin privileges
 net session >nul 2>&1

@@ -123,6 +123,40 @@ SERVICE_NAME = f"{APP_NAME}-daemon"
 DEFAULT_PORT = 8422
 PACKAGE_NAME = "claude_jsonl_mcp"
 
+# Version of THIS setup tooling (installer.py; setup.bat/.sh carry their own
+# launcher version). Bump on installer behavior changes -- it is independent
+# of the package version being installed, and both render in the menu banner
+# so a user always knows WHAT is being installed and WITH what tooling.
+INSTALLER_VERSION = "1.1.0"
+
+
+def detect_package_version() -> str:
+    """Version of the package this installer will install.
+
+    Resolved from the source tree the installer itself resolves (same
+    candidate walk as step_locate_project): src/{PACKAGE_NAME}/__version__.py
+    first (single source of truth), repo-root VERSION as fallback.
+    Returns "unknown" rather than raising -- the banner must never block
+    the menu.
+    """
+    script_dir = Path(__file__).parent.resolve()
+    for candidate in (script_dir.parent, script_dir, Path.cwd()):
+        version_py = candidate / "src" / PACKAGE_NAME / "__version__.py"
+        if version_py.exists():
+            try:
+                for line in version_py.read_text(encoding="utf-8").splitlines():
+                    if line.strip().startswith("__version__"):
+                        return line.split("=", 1)[1].strip().strip("\"'")
+            except OSError:
+                pass
+        plain = candidate / "VERSION"
+        if plain.exists() and (candidate / "pyproject.toml").exists():
+            try:
+                return plain.read_text(encoding="utf-8").strip()
+            except OSError:
+                pass
+    return "unknown"
+
 # ============================================================
 # Console Output (ANSI colors for terminals)
 # ============================================================
@@ -1435,6 +1469,8 @@ def interactive_menu() -> tuple[str, dict]:
     print()
     print("=" * 48)
     print(f"  {APP_NAME} Setup")
+    print(f"  package:   v{detect_package_version()}  (what gets installed)")
+    print(f"  installer: v{INSTALLER_VERSION}  (installer.py)")
     print("=" * 48)
     print()
     print("  Select an action:")
@@ -1576,9 +1612,77 @@ def _interactive_uninstall_options() -> dict:
     return options
 
 
+def run_interactive_loop() -> int:
+    """Menu loop: every action returns to the main menu until Quit.
+
+    Pre-v1.1.0 the installer ran ONE menu action and exited -- an aborted
+    install left the user relaunching the script just to reach Uninstall
+    or Test. Now each action's outcome is shown, a keypress returns to the
+    menu, and only Quit (or Ctrl+C at the menu) leaves. Per-action errors
+    are caught and reported, then the menu resumes -- a failed action must
+    never kill the menu.
+
+    Returns the exit code of the last action that ran (0 if none ran).
+    """
+    last_code = 0
+    while True:
+        command, options = interactive_menu()
+        logger.info(f"Interactive menu returned: command={command}, options={options}")
+
+        if command == "quit":
+            logger.info("User chose to quit")
+            print("\n  Goodbye!")
+            return last_code
+
+        try:
+            if command == "install":
+                if options.get("cancelled"):
+                    logger.info("Installation cancelled by user")
+                    print(f"\n  {Colors.YELLOW}Installation cancelled.{Colors.RESET}")
+                else:
+                    logger.info(f"Starting installation with options: {options}")
+                    last_code = run_installation(
+                        force=options.get("force", False),
+                        port=options.get("port", DEFAULT_PORT),
+                        skip_tests=options.get("skip_tests", False),
+                    )
+            elif command == "uninstall":
+                if options.get("cancelled"):
+                    logger.info("Uninstall cancelled by user")
+                    print(f"\n  {Colors.YELLOW}Uninstall cancelled.{Colors.RESET}")
+                else:
+                    logger.info(f"Starting uninstall with options: {options}")
+                    last_code = run_uninstall(
+                        remove_all=options.get("remove_all", False),
+                        remove_system=options.get("remove_system", False),
+                    )
+            elif command == "test":
+                logger.info("Starting standalone test")
+                last_code = run_test(port=options.get("port", DEFAULT_PORT))
+        except KeyboardInterrupt:
+            logger.warning(f"Action '{command}' interrupted by user (Ctrl+C)")
+            print(f"\n\n  {Colors.YELLOW}Action cancelled (Ctrl+C){Colors.RESET}")
+            last_code = 130
+        except Exception as e:
+            logger.exception(f"Action '{command}' failed: {e}")
+            print(f"\n  {Colors.RED}Action failed: {e}{Colors.RESET}")
+            print(f"  See {_log_file} for details.")
+            last_code = 1
+
+        print()
+        try:
+            input("  Press Enter to return to the menu...")
+        except EOFError:
+            # stdin closed under us (headless run) -- the menu cannot
+            # continue; leave with the last action's code.
+            logger.warning("stdin EOF at menu-return prompt; leaving menu loop")
+            return last_code
+
+
 def main() -> None:
     """Main entry point with comprehensive exception handling."""
     exit_code = 1  # Default to failure
+    skip_exit_pause = False  # Set after a deliberate menu Quit
 
     try:
         logger.info("main() started")
@@ -1599,6 +1703,15 @@ def main() -> None:
                   python installer.py test                 # Verify server is running
                   python installer.py test --port 8423     # Test with custom port
             """
+            ),
+        )
+
+        parser.add_argument(
+            "--version",
+            action="version",
+            version=(
+                f"{APP_NAME} installer v{INSTALLER_VERSION} "
+                f"(installs package v{detect_package_version()})"
             ),
         )
 
@@ -1638,44 +1751,12 @@ def main() -> None:
 
         # Interactive mode if no command specified and stdin is a terminal
         if args.command is None and sys.stdin.isatty():
-            logger.info("Entering interactive mode")
-            command, options = interactive_menu()
-            logger.info(f"Interactive menu returned: command={command}, options={options}")
-
-            if command == "quit":
-                logger.info("User chose to quit")
-                print("\n  Goodbye!")
-                exit_code = 0
-            elif command == "install":
-                if options.get("cancelled"):
-                    logger.info("Installation cancelled by user")
-                    print("\n  Installation cancelled.")
-                    exit_code = 0
-                else:
-                    logger.info(f"Starting installation with options: {options}")
-                    exit_code = run_installation(
-                        force=options.get("force", False),
-                        port=options.get("port", DEFAULT_PORT),
-                        skip_tests=options.get("skip_tests", False),
-                    )
-            elif command == "uninstall":
-                if options.get("cancelled"):
-                    logger.info("Uninstall cancelled by user")
-                    print("\n  Uninstall cancelled.")
-                    exit_code = 0
-                else:
-                    logger.info(f"Starting uninstall with options: {options}")
-                    exit_code = run_uninstall(
-                        remove_all=options.get("remove_all", False),
-                        remove_system=options.get("remove_system", False),
-                    )
-            elif command == "test":
-                logger.info("Starting standalone test")
-                exit_code = run_test(
-                    port=options.get("port", DEFAULT_PORT),
-                )
-            else:
-                exit_code = 0
+            logger.info("Entering interactive mode (menu loop)")
+            exit_code = run_interactive_loop()
+            # The user quit the menu deliberately after seeing each
+            # action's outcome -- a second "Press Enter to close" would
+            # just be a nag.
+            skip_exit_pause = True
         elif args.command == "install":
             logger.info(f"CLI install: force={args.force}, port={args.port}, skip_tests={args.skip_tests}")
             exit_code = run_installation(
@@ -1702,6 +1783,14 @@ def main() -> None:
 
         logger.info(f"Operation completed with exit_code={exit_code}")
 
+    except SystemExit as e:
+        # argparse exits itself for --help / --version / bad args. Honor
+        # its code and skip the close-pause (pre-v1.1.0 the finally block
+        # replaced argparse's exit code with the default 1 and nagged for
+        # a keypress after --help).
+        exit_code = 0 if e.code is None else e.code
+        skip_exit_pause = True
+
     except KeyboardInterrupt:
         logger.warning("Interrupted by user (Ctrl+C)")
         print(f"\n\n{Colors.YELLOW}Operation cancelled by user{Colors.RESET}")
@@ -1719,10 +1808,14 @@ def main() -> None:
         logger.info(f"Exiting with code {exit_code}")
         logger.info("=" * 60)
 
-        # Pause before exit (unless stdin is not a terminal)
-        if sys.stdin.isatty():
+        # Pause before exit (unless stdin is not a terminal, or the user
+        # already quit the menu loop deliberately)
+        if sys.stdin.isatty() and not skip_exit_pause:
             print("\n" + "=" * 48)
-            input("Press Enter to close...")
+            try:
+                input("Press Enter to close...")
+            except EOFError:
+                pass  # stdin closed (headless/piped run) -- don't crash on exit
 
         sys.exit(exit_code)
 
