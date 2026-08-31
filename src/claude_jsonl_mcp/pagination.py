@@ -37,6 +37,11 @@ from typing import Any, Callable, Iterator, Literal, Optional
 DEFAULT_PAGE_LIMIT_MESSAGES = 50
 DEFAULT_PAGE_LIMIT_BYTES = 32 * 1024  # 32 KB safety cap on raw line bytes
 DEFAULT_MAX_MESSAGE_BYTES = 64 * 1024  # 64 KB per-message cap for format=full
+# Total-response budget for content-bearing formats (full/text). Caps the
+# SUM of per-message payloads in one page so limit=50 x 64KB messages can
+# never emit a multi-MB response. A page always returns at least one
+# message, so worst case is budget + one capped message.
+DEFAULT_RESPONSE_BYTE_BUDGET = 64 * 1024
 
 Mode = Literal["snapshot", "live"]
 
@@ -51,8 +56,14 @@ def _maybe_truncate_content(data: dict, max_bytes: Optional[int]) -> dict:
     When `max_bytes is None`, this is a no-op -- callers use None as
     an explicit escape hatch when they want the full payload.
 
-    The sentinel replaces `content` with a dict that preserves JSON
-    schema (`content` is always-a-dict) while signalling truncation:
+    The size check runs against the WHOLE serialized record, not a
+    top-level `content` key: Claude Code stores payloads at
+    data["message"]["content"] (top-level "content" is rare), so the
+    pre-v0.4.0 check silently never fired for standard records.
+
+    The sentinel drops the record's bulk carriers (message/content/...)
+    and keeps top-level scalars, adding a `content` dict that preserves
+    JSON schema while signalling truncation:
         {"_truncated": True, "_preview": str, "_original_bytes": int}
 
     Agents drill in by re-querying with the match-cursor and
@@ -60,17 +71,29 @@ def _maybe_truncate_content(data: dict, max_bytes: Optional[int]) -> dict:
     """
     if max_bytes is None:
         return data
-    content = data.get("content")
-    if content is None:
-        return data
-    serialized = json.dumps(content, ensure_ascii=False)
+    serialized = json.dumps(data, ensure_ascii=False)
     if len(serialized) <= max_bytes:
         return data
-    # Shallow-copy the outer dict so we don't mutate the caller's record.
-    truncated = dict(data)
+    # Preview from the payload carrier when present (most useful bytes),
+    # else from the whole record.
+    payload = data.get("message", data.get("content"))
+    if payload is not None:
+        payload_serialized = json.dumps(payload, ensure_ascii=False)
+    else:
+        payload_serialized = serialized
+    # Keep top-level scalars (type, timestamp, sessionId, uuid, ...);
+    # drop nested structures -- they are the bulk being capped. Strings
+    # over 2 KB are dropped too: a record whose bulk sits in a top-level
+    # string field must not ride through the scalar keep.
+    truncated: dict = {
+        k: v
+        for k, v in data.items()
+        if (isinstance(v, (int, float, bool)) or v is None)
+        or (isinstance(v, str) and len(v) <= 2048)
+    }
     truncated["content"] = {
         "_truncated": True,
-        "_preview": serialized[:max_bytes],
+        "_preview": payload_serialized[:max_bytes],
         "_original_bytes": len(serialized),
     }
     return truncated
@@ -125,6 +148,12 @@ class PageInfo:
     page_messages: int
     page_hash: str
     file_state: FileState
+    # Why THIS page ended: "eof" (reached ceiling/EOF), "limit" (message
+    # limit hit), "scan_cap" (byte_limit on raw scanning), or
+    # "response_budget" (accumulated payload hit response_byte_budget).
+    # Anything other than "eof" means has_more pages exist -- agents use
+    # this to distinguish "done" from "stopped early for your protection".
+    stop_reason: str = "eof"
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -199,6 +228,7 @@ def read_page(
     filter_fn: Optional[FilterFn] = None,
     max_message_bytes: Optional[int] = DEFAULT_MAX_MESSAGE_BYTES,
     apply_message_cap: bool = False,
+    response_byte_budget: Optional[int] = None,
 ) -> _PageResult:
     """Read one page of JSONL records from a file.
 
@@ -221,9 +251,19 @@ def read_page(
             using summary/compact formats pass False -- those formats
             don't expose raw content so truncation is unnecessary and
             would mis-report page_hash.
+        response_byte_budget: Total-payload cap across ACCEPTED messages
+            in this page. Each accepted message charges its raw line size
+            (capped at max_message_bytes when the cap applies). When the
+            running total exceeds the budget, the page ends after that
+            message (at least one message is always returned; progress is
+            guaranteed). None disables. This is the guard that keeps
+            limit x max_message_bytes from multiplying into a multi-MB
+            response -- callers returning content (format full/text)
+            should always pass a budget.
 
     Returns:
-        _PageResult with parsed messages, raw line bytes, and PageInfo.
+        _PageResult with parsed messages, raw line bytes, and PageInfo
+        (page_info.stop_reason says why the page ended).
     """
     if not path.exists():
         raise FileNotFoundError(f"Session file not found: {path}")
@@ -243,7 +283,9 @@ def read_page(
     raw_lines: list[bytes] = []
     offsets: list[int] = []
     bytes_consumed = 0
+    payload_bytes = 0
     last_line_end = start_offset
+    stop_reason = "eof"
 
     for line_start, line_end, line_bytes in _iter_lines_with_offsets(
         path, start_offset, ceiling
@@ -255,6 +297,7 @@ def read_page(
             # Don't include this line; back off so cursor lands at its start.
             last_line_end = line_start
             bytes_consumed -= len(line_bytes)
+            stop_reason = "scan_cap"
             break
 
         try:
@@ -273,7 +316,19 @@ def read_page(
         raw_lines.append(line_bytes)
         offsets.append(line_start)
 
+        if response_byte_budget is not None:
+            charge = len(line_bytes)
+            if apply_message_cap and max_message_bytes is not None:
+                charge = min(charge, max_message_bytes)
+            payload_bytes += charge
+            if payload_bytes > response_byte_budget:
+                # Budget crossed: keep this message (progress guarantee),
+                # end the page here.
+                stop_reason = "response_budget"
+                break
+
         if len(messages) >= limit:
+            stop_reason = "limit"
             break
 
     # Compute page_hash over the raw bytes we returned.
@@ -284,6 +339,10 @@ def read_page(
 
     has_more = last_line_end < ceiling
     next_cursor = last_line_end if has_more else None
+    if not has_more:
+        # Invariant: stop_reason != "eof" implies more pages exist. A limit
+        # hit exactly at the ceiling is still "eof" to the caller.
+        stop_reason = "eof"
 
     page_info = PageInfo(
         cursor_start=start_offset,
@@ -296,6 +355,7 @@ def read_page(
         page_messages=len(messages),
         page_hash=page_hash,
         file_state=FileState.from_path(path),
+        stop_reason=stop_reason,
     )
 
     return _PageResult(

@@ -18,6 +18,7 @@ This directory contains architectural decision records for the claude-jsonl-mcp 
 | [ADR-010](adr-010-tiered-response-verbosity.md) | Tiered Response Verbosity | 80-89% token reduction via detail parameter |
 | [ADR-011](adr-011-batch-tool-pattern.md) | Batch Tool Design | Reduce N round-trips to 1 with optional list parameters |
 | [ADR-012](adr-012-otel-receiver.md) | OTel gRPC Receiver | Graceful degradation when deps unavailable, session liveness enrichment |
+| [ADR-013](adr-013-text-tier-response-budget.md) | Text Tier + Response Budget | format="text" for envelope-free content; per-page byte budget + stop_reason so pulling a whole JSONL can't happen by accident |
 
 ## Format
 
