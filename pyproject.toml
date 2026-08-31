@@ -4,12 +4,16 @@ build-backend = "hatchling.build"
 
 [project]
 name = "claude-jsonl-mcp"
-version = "0.3.0"
+dynamic = ["version"]
 description = "MCP server for reading Claude Code session JSONL files"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp>=1.0.0",
-    "fastmcp>=0.1.0",
+    # Ceilings are load-bearing: mcp 2.x renamed McpError -> MCPError and
+    # fastmcp 2.14.x still imports the old name -- a floor-only spec let a
+    # fresh venv resolve mcp 2.1.1 and crash-loop the service on import
+    # (2026-08-31 v0.4.0 reinstall incident).
+    "mcp>=1.26.0,<2",
+    "fastmcp>=2.14.4,<3",
     "pydantic>=2.0",
     "pydantic-settings>=2.0",
     "typer>=0.9",
@@ -33,6 +37,12 @@ otel = [
 
 [project.scripts]
 claude-jsonl-mcp = "claude_jsonl_mcp.cli:app"
+
+# Single version source: src/claude_jsonl_mcp/__version__.py. The static
+# `version =` field previously drifted (pyproject said 0.3.0 while the
+# package was 0.4.0, so installs from the repo produced mislabeled dists).
+[tool.hatch.version]
+path = "src/claude_jsonl_mcp/__version__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/claude_jsonl_mcp"]
