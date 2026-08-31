@@ -4,7 +4,14 @@
 # ============================================
 # Unified installer/uninstaller script
 # Calls installer.py which presents an interactive menu
-# Python script handles its own "Press Enter to close..." prompt
+# (menu loops until Quit; each action returns to it)
+
+# Launcher version (this .sh only; installer.py and the package
+# render their own versions in the menu banner)
+SETUP_LAUNCHER_VERSION="1.1.0"
+echo "============================================"
+echo "  Claude JSONL MCP Setup launcher v${SETUP_LAUNCHER_VERSION}"
+echo "============================================"
 
 # Find Python
 PYTHON_EXE=""
