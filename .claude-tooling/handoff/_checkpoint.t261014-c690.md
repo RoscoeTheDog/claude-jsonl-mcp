@@ -1,9 +1,9 @@
 # Checkpoint: t261014-c690
 
 **Label**: drain-jsonl-issues
-**Status**: CHECKPOINT (auto-authored 2026-10-14T22:03:52Z, refreshed from the shard at work_queue.py gate-pass 622a39aaf337; a mechanical view -- the shard is the authority)
+**Status**: CHECKPOINT (auto-authored 2026-10-14T22:28:39Z, refreshed from the shard at work_queue.py gate-pass db177f4c6279; a mechanical view -- the shard is the authority)
 **Supersedes**: nothing — consumed by GET_HANDOFF only if newer than the last sNNN
-**Resume cursor**: session 3e2a261f-ebfc-426f-8cfe-319505f6f1ba | jsonl offset 4713634 | 2026-10-14T22:03:52Z | shard HEAD 76b39d4e1
+**Resume cursor**: session 3e2a261f-ebfc-426f-8cfe-319505f6f1ba | jsonl offset 5203203 | 2026-10-14T22:28:39Z | shard HEAD e529c15da
 **Objective**: adopt urds (DONE) + daemon-service 8.0.0 (PR #12, DONE: reconciled in validate) + max-agent drain of issues #5-#10
 
 ---
@@ -12,7 +12,7 @@
 
 | Resource | Expected | Verify |
 |----------|----------|--------|
-| `claude-jsonl-mcp` | on `dev` at 76b39d4e1 | `git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" log --oneline -1` |
+| `claude-jsonl-mcp` | on `dev` at e529c15da | `git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" log --oneline -1` |
 | thread shard `_thread.t261014-c690.md` | judgment as rendered here | read the shard |
 
 ---
@@ -27,10 +27,10 @@
 
 ## Next Steps
 
-1. drain the open rows: #7 tool-call filters (uid:01M4XSW0486X04WPK0W5F55JRS), first_prompt kind alignment (uid:01M4XSK5X0EQMMS9ZP45HEJB25); pull daemon-service 8.1.0 (/upstream:FETCH_DAEMON then PULL_DAEMON)
+1. promote dev -> main (batch B-01M4Y5KYA8S2DYNNQSN0T6REG0 gated at 622a39a, 517 passed); open: empty-query match_count row (uid:01M4Y6W1KGA2391R3J4W4K00PZ); daemon-service 8.1.0 pull; deploy held by owner
 
 Parked:
-- reinstall the service non-editable from main c55e88d and restart it -- owner ruled Hold by question (service stays on v0.4.1 until the owner picks a moment; decision closed, issue #13 closed)
+- reinstall the service non-editable from main and restart it -- owner ruled Hold by question; decision closed, issue #13 closed
 
 ---
 
