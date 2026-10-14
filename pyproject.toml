@@ -28,7 +28,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
+    "pytest-timeout>=2.2",
     "psutil>=5.9",
+    "ruff>=0.4",
 ]
 otel = [
     "grpcio>=1.60",

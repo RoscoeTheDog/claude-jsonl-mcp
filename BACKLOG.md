@@ -1,3 +1,4 @@
+<!-- [ADOPTER:OWN id=01M4WDZZW5Q8MVP44PFF7VX92D anchored_to=01KR6NJHDKXAA2G3WTGG9HRGDX] -->
 # claude-jsonl-mcp - Backlog
 
 Active pending-work register. Tracks work that is pending, blocked, or
@@ -5,11 +6,22 @@ deferred so it is not lost between version releases. Items seeded from the
 2026-08-31 v0.4.x design review + incident (sessions cf5b34a4 / the v0.4.0
 reinstall crash-loop); review this file before cutting the next release.
 
-**Schema**: YAML frontmatter per entry, separated by `---`. Fields: `id`
-(BL-NNN, monotonic, never reused), `title`, `status`
-(`pending | in-progress | blocked | deferred | completed | dropped`),
-`priority` (`critical | high | medium | low`), `created`, `updated`,
-`blocked_by` (optional), `related` (optional), `owner` (optional).
+**Archival**: items with `status: completed` or `status: dropped` move to
+[BACKLOG_ARCHIVE.md](BACKLOG_ARCHIVE.md) after 30 days (URDS Rule BL1).
+
+**Schema**: YAML frontmatter per entry, separated by `---`. Fields:
+- `id` (required, unique, monotonic, never reused, format: `BL-NNN` zero-padded to 3 digits)
+- `title` (required, short)
+- `status` (required): `pending | in-progress | blocked | deferred | completed | dropped`
+- `priority` (required): `critical | high | medium | low`
+- `created` (required, `YYYY-MM-DD`)
+- `updated` (required, `YYYY-MM-DD`)
+- `blocked_by` (optional): `infrastructure | external-dependency | decision-pending | none` — or free-form string
+- `unblock_when` (optional, free-form): what needs to be true to unblock
+- `related` (optional, list): `[BL-004, PR-123, docs/adr/adr-013-text-tier-response-budget.md]`
+- `owner` (optional): `@handle` or `unassigned`
+
+Body structure per entry: `## Context` / `## Current state` / `## Proposed approach` / `## Notes` (include the sections that apply).
 
 ---
 
