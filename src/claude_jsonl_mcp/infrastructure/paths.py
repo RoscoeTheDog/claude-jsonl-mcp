@@ -592,3 +592,122 @@ def ensure_all_user_dirs() -> dict[str, Path]:
 # def get_exports_dir() -> Path:
 #     """Directory for domain export artifacts."""
 #     return get_user_dir() / 'exports'
+
+from typing import Optional  # noqa: E402 -- domain block (claude-jsonl-mcp)
+
+
+# Claude Code projects-dir resolution (fix 8b64941): a Windows service runs as
+# LocalSystem, where expanduser('~') is the systemprofile, so the interactive
+# user's profile is resolved through the active WTS console session instead.
+_SYSTEM_ACCOUNTS = frozenset({
+    '', 'SYSTEM', 'LOCAL SERVICE', 'NETWORK SERVICE',
+    'DWM-1', 'DWM-2', 'DWM-3',
+    'UMFD-0', 'UMFD-1', 'UMFD-2', 'UMFD-3',
+})
+
+
+def _get_active_session_username() -> Optional[str]:
+    """Find the active WTS console session user.
+
+    Used when the current process is running as a system account (e.g.,
+    LocalSystem inside a Windows service) and needs to resolve a real
+    interactive user's profile.
+
+    Returns:
+        Username of the first active console session user, or None if
+        no active interactive user is found or pywin32 is unavailable.
+    """
+    if sys.platform != 'win32':
+        return None
+
+    try:
+        import win32ts
+    except ImportError:
+        return None
+
+    try:
+        sessions = win32ts.WTSEnumerateSessions(win32ts.WTS_CURRENT_SERVER_HANDLE)
+    except Exception:
+        return None
+
+    for session in sessions:
+        try:
+            sid = int(session['SessionId'])
+            state = session.get('State', None)
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        # Only consider active sessions (WTSActive = 0)
+        if state != 0:
+            continue
+
+        try:
+            username = win32ts.WTSQuerySessionInformation(
+                win32ts.WTS_CURRENT_SERVER_HANDLE,
+                sid,
+                win32ts.WTSUserName,
+            )
+        except Exception:
+            continue
+
+        if username and username.upper() not in _SYSTEM_ACCOUNTS:
+            return username
+
+    return None
+
+
+def _resolve_current_user_profile() -> Optional[Path]:
+    """Resolve the current user's profile directory via Windows registry.
+
+    Handles both cases:
+    - Process running as an interactive user: resolve that user's profile
+    - Process running as LocalSystem: find the active console session user
+      and resolve their profile
+
+    Returns:
+        Path to the resolved user profile, or None if lookup failed.
+    """
+    if sys.platform != 'win32':
+        return None
+
+    import getpass
+
+    try:
+        username = getpass.getuser()
+    except Exception:
+        username = os.environ.get('USERNAME', '')
+
+    if not username or username.upper() in _SYSTEM_ACCOUNTS:
+        username = _get_active_session_username()
+
+    if not username:
+        return None
+
+    try:
+        return _get_user_profile_path(username)
+    except (OSError, ImportError):
+        return None
+
+
+def get_claude_projects_dir() -> Optional[Path]:
+    """Get the Claude Code projects directory (~/.claude/projects).
+
+    On Windows, resolves the user's profile via the registry using
+    _get_user_profile_path(). This avoids os.path.expanduser("~") returning
+    C:\\Users\\Default when the process is running as LocalSystem (e.g.,
+    inside a Windows service). When running under LocalSystem, the active
+    WTS console session user is used.
+
+    On other platforms (or if registry resolution fails), falls back to
+    os.path.expanduser("~/.claude/projects").
+
+    Returns:
+        Path to the projects directory. The path is not guaranteed to exist;
+        callers should check before iterating.
+    """
+    if sys.platform == 'win32':
+        profile = _resolve_current_user_profile()
+        if profile is not None:
+            return profile / '.claude' / 'projects'
+
+    return Path(os.path.expanduser('~/.claude/projects'))

@@ -6,8 +6,9 @@ import sys
 
 import typer
 
-from ..config import Settings, DaemonConfig
-from ..paths import get_config_dir, get_config_file_path, get_logs_dir
+from ...app_settings import AppSettings as Settings
+from ...config.settings import DaemonConfig
+from ...infrastructure.paths import get_config_dir, get_config_file_path, get_logs_dir
 
 # Try to import rich for better output, fall back to basic typer.echo
 try:
@@ -91,7 +92,7 @@ def _get_installer():
         Installer instance or None if not yet implemented
     """
     try:
-        from ..daemon.installer import get_installer
+        from ...install.installer import get_installer
         return get_installer()
     except ImportError:
         return None
@@ -330,3 +331,11 @@ def uninstall(
     except Exception as e:
         print_error(f"Uninstall failed: {e}")
         raise typer.Exit(1)
+
+
+# Kept top-level for existing users (pre-8.0.0 CLI surface); the service verbs also
+# live under `bootstrap`. Registered on the snippet's root app.
+from . import app as _root_app  # noqa: E402
+
+_root_app.command(name="quick-install")(quick_install)
+_root_app.command(name="uninstall")(uninstall)

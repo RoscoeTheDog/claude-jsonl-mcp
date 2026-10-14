@@ -9,7 +9,7 @@ from typing import Tuple
 import typer
 
 from .install import print_step, print_success, print_error, print_warning
-from ..config import get_settings
+from ...app_settings import get_app_settings as get_settings
 
 app = typer.Typer(
     name="hooks",
@@ -47,14 +47,14 @@ def _get_scripts_dir() -> Path:
     current_file = Path(__file__).resolve()
 
     # Try package-internal location first (frozen install)
-    package_root = current_file.parents[1]  # cli/hooks.py -> cli -> claude_jsonl_mcp
+    package_root = current_file.parents[2]  # infrastructure/cli/hooks.py -> claude_jsonl_mcp
     scripts_dir = package_root / "scripts"
 
     if scripts_dir.exists() and (scripts_dir / "heartbeat.ps1").exists():
         return scripts_dir
 
     # Fallback to repo root (editable/dev install)
-    repo_root = current_file.parents[3]  # -> src -> repo_root
+    repo_root = current_file.parents[4]  # -> src -> repo_root
     scripts_dir = repo_root / "scripts"
 
     if scripts_dir.exists() and (scripts_dir / "heartbeat.ps1").exists():
@@ -516,3 +516,9 @@ def status():
     except Exception as e:
         print_error(f"Status check failed: {e}")
         raise typer.Exit(1)
+
+
+# Register on the snippet's root app (cli/__init__.py domain_command_imports).
+from . import app as _root_app  # noqa: E402
+
+_root_app.add_typer(app, name="hooks")

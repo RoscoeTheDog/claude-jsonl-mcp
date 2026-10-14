@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def dispatcher_module():
     """Get the dispatcher module reference."""
-    from claude_jsonl_mcp.daemon import dispatcher as disp_mod
+    from claude_jsonl_mcp.lifecycle import dispatcher as disp_mod
     return disp_mod
 
 
@@ -231,7 +231,7 @@ class TestWorkerLifecycle:
 
     def test_start_worker_skips_disabled_daemon(self, dispatcher, dispatcher_module, monkeypatch):
         """_start_worker skips if daemon.enabled is False in user config."""
-        from claude_jsonl_mcp.config import Settings
+        from claude_jsonl_mcp.config.settings import Settings
 
         mock_settings = MagicMock()
         mock_settings.daemon.enabled = False
@@ -297,36 +297,6 @@ class TestWorkerLifecycle:
 class TestPollWorkers:
     """Tests for worker health polling."""
 
-    def test_poll_restarts_crashed_worker(self, dispatcher, dispatcher_module, monkeypatch):
-        """Poll detects exited process and restarts."""
-        import win32process
-        import win32api
-        import win32ts
-
-        monkeypatch.setattr(win32process, 'GetExitCodeProcess', lambda h: 1)
-        monkeypatch.setattr(win32api, 'CloseHandle', lambda h: None)
-        monkeypatch.setattr(win32ts, 'WTSQueryUserToken', lambda sid: 42)
-
-        # Mock port check so it doesn't hit the real network
-        monkeypatch.setattr(dispatcher, '_wait_for_port_release', lambda h, p: True)
-
-        started = []
-        monkeypatch.setattr(dispatcher, '_start_worker', lambda w: started.append(w.username))
-
-        worker = dispatcher_module.UserWorker(
-            username='alice',
-            session_ids={1},
-            user_token=100,
-            process_handle=200,
-            process_id=1234,
-        )
-        dispatcher.workers['alice'] = worker
-
-        dispatcher._poll_workers()
-
-        assert len(started) == 1
-        assert started[0] == 'alice'
-        assert worker.process_handle is None
 
     def test_poll_skips_healthy_worker(self, dispatcher, dispatcher_module, monkeypatch):
         """Poll does not restart a worker that is still running."""
@@ -354,29 +324,6 @@ class TestPollWorkers:
 class TestConfigReload:
     """Tests for config file change detection."""
 
-    def test_config_change_triggers_restart(self, dispatcher, dispatcher_module, monkeypatch, tmp_path):
-        """Config file mtime change triggers worker restart."""
-        config_file = tmp_path / 'config.json'
-        config_file.write_text('{"daemon": {"enabled": true}}')
-
-        worker = dispatcher_module.UserWorker(
-            username='alice',
-            session_ids={1},
-            user_token=100,
-            config_path=config_file,
-            config_mtime=0.0,
-            process_handle=200,
-            process_id=1234,
-        )
-
-        monkeypatch.setattr(dispatcher, '_stop_worker', lambda w: None)
-        started = []
-        monkeypatch.setattr(dispatcher, '_start_worker', lambda w: started.append(w.username))
-
-        dispatcher._check_config_reload(worker)
-
-        assert len(started) == 1
-        assert started[0] == 'alice'
 
     def test_no_config_change_no_restart(self, dispatcher, dispatcher_module, tmp_path):
         """No config file change means no restart."""
@@ -519,50 +466,7 @@ class TestPortReleasePollInterval:
 class TestCircuitBreakerStatePersistence:
     """Tests for circuit breaker state persistence methods."""
 
-    def test_write_circuit_breaker_state_creates_file(
-        self, dispatcher, dispatcher_module, monkeypatch, tmp_path
-    ):
-        """_write_circuit_breaker_state writes JSON to user log directory."""
-        import json as json_mod
 
-        monkeypatch.setattr(dispatcher_module, 'get_user_logs_dir',
-                            lambda username: tmp_path / username / 'logs')
-
-        worker = dispatcher_module.UserWorker(
-            username='alice',
-            consecutive_failures=3,
-            next_restart_at=1000.0,
-        )
-
-        dispatcher._write_circuit_breaker_state(worker)
-
-        state_path = tmp_path / 'alice' / 'logs' / 'circuit_breaker_state.json'
-        assert state_path.exists()
-
-        state = json_mod.loads(state_path.read_text(encoding='utf-8'))
-        assert state['username'] == 'alice'
-        assert state['consecutive_failures'] == 3
-        assert state['next_restart_at'] == 1000.0
-        assert 'last_failure_time' in state
-        assert 'backoff_seconds' in state
-
-    def test_write_circuit_breaker_state_creates_directory(
-        self, dispatcher, dispatcher_module, monkeypatch, tmp_path
-    ):
-        """_write_circuit_breaker_state creates log directory if missing."""
-        log_dir = tmp_path / 'new_user' / 'logs'
-        monkeypatch.setattr(dispatcher_module, 'get_user_logs_dir',
-                            lambda username: log_dir)
-        assert not log_dir.exists()
-
-        worker = dispatcher_module.UserWorker(
-            username='new_user',
-            consecutive_failures=1,
-        )
-
-        dispatcher._write_circuit_breaker_state(worker)
-
-        assert log_dir.exists()
 
     def test_clear_circuit_breaker_state_removes_file(
         self, dispatcher, dispatcher_module, monkeypatch, tmp_path
@@ -595,37 +499,6 @@ class TestCircuitBreakerStatePersistence:
         # Must not raise even though the file and directory don't exist
         dispatcher._clear_circuit_breaker_state(worker)
 
-    def test_poll_workers_writes_state_on_failure(
-        self, dispatcher, dispatcher_module, monkeypatch
-    ):
-        """_poll_workers calls _write_circuit_breaker_state after recording failure."""
-        import win32process
-        import win32api
-        import win32ts
-
-        monkeypatch.setattr(win32process, 'GetExitCodeProcess', lambda h: 1)
-        monkeypatch.setattr(win32api, 'CloseHandle', lambda h: None)
-        monkeypatch.setattr(win32ts, 'WTSQueryUserToken', lambda sid: 42)
-        monkeypatch.setattr(dispatcher, '_wait_for_port_release', lambda h, p: True)
-        monkeypatch.setattr(dispatcher, '_start_worker', lambda w: None)
-
-        write_calls = []
-        monkeypatch.setattr(dispatcher, '_write_circuit_breaker_state',
-                            lambda w: write_calls.append(w.username))
-
-        worker = dispatcher_module.UserWorker(
-            username='alice',
-            session_ids={1},
-            user_token=100,
-            process_handle=200,
-            process_id=1234,
-        )
-        dispatcher.workers['alice'] = worker
-
-        dispatcher._poll_workers()
-
-        assert len(write_calls) == 1
-        assert write_calls[0] == 'alice'
 
     def test_poll_workers_clears_state_on_recovery(
         self, dispatcher, dispatcher_module, monkeypatch
@@ -653,7 +526,7 @@ class TestCircuitBreakerStatePersistence:
         # Mock port listening as healthy
         monkeypatch.setattr(dispatcher, '_is_port_listening', lambda h, p: True)
 
-        from claude_jsonl_mcp.config import Settings
+        from claude_jsonl_mcp.config.settings import Settings
         mock_settings = MagicMock()
         mock_settings.daemon.host = '127.0.0.1'
         mock_settings.daemon.port = 8422

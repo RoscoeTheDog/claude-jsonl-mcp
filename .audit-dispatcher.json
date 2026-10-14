@@ -1,0 +1,9 @@
+{
+  "schema": "audit_dispatcher_conformance.v1",
+  "template": "C:\\Users\\Admin\\.claude\\.session-state\\upstream\\918636fc144e6b14\\upstream-tree\\adopt-daemon-service\\components\\templates\\daemon-service\\resources\\snippets\\python\\server\\lifecycle\\dispatcher.py",
+  "adopter": "src\\claude_jsonl_mcp\\lifecycle\\dispatcher.py",
+  "applicable": true,
+  "violations": 0,
+  "details": [],
+  "opt_outs": []
+}

@@ -279,6 +279,11 @@ from . import bootstrap  # noqa: E402, F401
 # from . import daemon   # noqa: E402, F401
 # from . import config   # noqa: E402, F401
 # from . import setup    # noqa: E402, F401
+from . import daemon   # noqa: E402, F401  -- daemon start/stop/restart/status/logs
+from . import config   # noqa: E402, F401  -- config init/show/edit/validate
+from . import setup    # noqa: E402, F401  -- setup wizard
+from . import hooks    # noqa: E402, F401  -- heartbeat/OTel hook install
+from . import install  # noqa: E402, F401  -- quick-install / uninstall
 # [TEMPLATE:END id=domain_command_imports]
 
 

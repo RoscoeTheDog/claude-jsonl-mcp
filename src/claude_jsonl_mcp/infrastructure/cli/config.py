@@ -6,10 +6,11 @@ import sys
 
 import typer
 
-from ..config import DaemonConfig, Settings
-from ..paths import get_config_file_path
+from ...app_settings import AppSettings as Settings
+from ...config.settings import DaemonConfig
+from ...infrastructure.paths import get_config_file_path
 
-app = typer.Typer(name='config', help='Configuration management')
+from . import config_app as app  # the snippet's `config` group (cli/__init__.py)
 
 
 @app.command()

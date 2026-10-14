@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from claude_jsonl_mcp.pagination import read_page, _maybe_truncate_content
-from claude_jsonl_mcp.server import (
+from claude_jsonl_mcp.tools import (
     query_session as query_session_tool,
     search_session as search_session_tool,
     get_user_prompts as get_user_prompts_tool,
@@ -88,7 +88,7 @@ def _tool_result(text: str, minute: int = 0, is_error: bool = False) -> dict:
 
 class TestTextTier:
     def test_text_tier_end_to_end(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         long_text = "prose " * 200
         f = _write_session(tmp_path, [
             _user("do the thing"),
@@ -114,7 +114,7 @@ class TestTextTier:
         assert out["messages"][0]["timestamp"] is not None
 
     def test_text_tier_include_thinking(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_assistant("answer", thinking="visible reasoning")])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -124,7 +124,7 @@ class TestTextTier:
         assert "SIGBLOB" not in joined  # signature still never included
 
     def test_text_cap_is_self_describing(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_assistant("x" * 5000)])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -146,7 +146,7 @@ class TestTextTier:
 
 class TestSummaryTruncationMeta:
     def test_summary_preview_truncation_flags(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_assistant("y" * 500), _assistant("short", minute=1)])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -158,7 +158,7 @@ class TestSummaryTruncationMeta:
         assert "hint" in out and "format='text'" in out["hint"]
 
     def test_no_hint_when_nothing_truncated(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_assistant("short")])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -170,7 +170,7 @@ class TestSummaryTruncationMeta:
 
 class TestMatchCenteredSearch:
     def test_preview_centers_on_match_deep_in_message(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         deep = ("filler " * 500) + "NEEDLE-XYZ appears here" + (" trailer" * 50)
         f = _write_session(tmp_path, [_assistant(deep)])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
@@ -187,7 +187,7 @@ class TestMatchCenteredSearch:
         assert "foo" in preview
 
     def test_search_text_format(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_assistant("alpha beta gamma")])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -213,7 +213,7 @@ class TestResponseBudget:
         assert len(page.messages) == 1  # always at least one
 
     def test_full_format_paginates_under_budget_via_tool(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         records = [_assistant("z" * 3000, minute=i) for i in range(20)]
         f = _write_session(tmp_path, records)
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
@@ -253,7 +253,7 @@ class TestWholeRecordCap:
 
 class TestFacetTypeFilter:
     def test_assistant_filter_includes_mixed_prose_tool_record(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         mixed = _assistant("I'll read the file now.",
                            tool_use={"name": "Read", "input": {"file_path": "/x"}})
         f = _write_session(tmp_path, [mixed, _tool_result("data", minute=1)])
@@ -264,7 +264,7 @@ class TestFacetTypeFilter:
         assert "I'll read the file now." in out["messages"][0]["text"]
 
     def test_user_filter_still_excludes_tool_results(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_user("hi"), _tool_result("output", minute=1)])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -277,7 +277,7 @@ class TestFacetTypeFilter:
 
 class TestTimestampHonesty:
     def test_missing_timestamp_renders_null_not_now(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         rec = {"type": "assistant", "sessionId": "sess-1",
                "message": {"role": "assistant", "content": [{"type": "text", "text": "no ts"}]}}
         f = _write_session(tmp_path, [rec])
@@ -293,7 +293,7 @@ class TestTimestampHonesty:
 
 class TestSinceCursorWait:
     def test_since_cursor_completes_on_growth(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_user("start")])
         initial_size = f.stat().st_size
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
@@ -316,7 +316,7 @@ class TestSinceCursorWait:
         assert result["cursor"] > initial_size
 
     def test_since_cursor_timeout(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_user("static")])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)
@@ -332,7 +332,7 @@ class TestSinceCursorWait:
 
 class TestUserPromptsTruncMeta:
     def test_prompt_truncation_meta_and_hint(self, tmp_path, monkeypatch):
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         f = _write_session(tmp_path, [_user("p" * 900)])
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)
         monkeypatch.setattr(srv, "get_session_file_path", lambda sid, pp=None: f)

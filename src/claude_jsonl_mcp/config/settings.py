@@ -139,12 +139,20 @@ class DaemonConfig(BaseModel):
 # and update the `domain_root` field on Settings below to match. ServerConfig
 # must not ship to production as-is.
 class ServerConfig(BaseModel):
-    """PLACEHOLDER -- Replace with your domain configuration class.
+    """claude-jsonl-mcp domain configuration: how session files are read.
 
-    See the naming guidelines above. This class and the `server` field
-    on Settings must not ship to production as-is.
+    Kept under the top-level `server` key (owner ruling 2026-10-14: existing
+    config.json files keep their shape). The `otel` section lives on
+    claude_jsonl_mcp.app_settings.AppSettings.
+
+    Attributes:
+        default_timeout_seconds: Default timeout for server operations
+        poll_interval: How often to poll for updates in seconds
+        idle_threshold_seconds: Seconds after which a completed turn is idle
     """
-    pass
+    default_timeout_seconds: float = 30.0
+    poll_interval: float = 0.5
+    idle_threshold_seconds: float = 120.0
 # [TEMPLATE:END id=domain_config_classes]
 
 

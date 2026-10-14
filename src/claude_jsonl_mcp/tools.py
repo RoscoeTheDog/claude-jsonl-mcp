@@ -1,39 +1,30 @@
-"""FastMCP server for Claude JSONL session files."""
+"""claude-jsonl-mcp MCP tools over Claude Code session JSONL files.
+
+Domain module: every @mcp.tool() here registers on the daemon-service server snippet's
+FastMCP instance (mcp/server.py imports this module at its `domain_tool_imports`
+anchor). The OTel receiver's start/stop are called from that snippet's lifespan
+regions (start_otel_receiver / stop_otel_receiver below).
+"""
 
 import asyncio
 import hashlib
 import json
-import os
 import re
-import socket
-import sys
 import time
 from collections import Counter
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-# Windows: Use WindowsSelectorEventLoopPolicy to prevent ProactorEventLoop
-# issues. Must be set BEFORE importing fastmcp, which interacts with the
-# event loop at import time and hangs with ProactorEventLoop on some versions.
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-import anyio
-import uvicorn
-from fastmcp import FastMCP
 from loguru import logger
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 
-from .activity_tracker import SessionActivityTracker, SessionState
-from .config import Settings
+from .activity_tracker import SessionActivityTracker
+from .app_settings import get_app_settings
 from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
 from dataclasses import asdict
 
 from .pagination import FileState, read_page
-from .paths import get_claude_projects_dir
+from .infrastructure.paths import get_claude_projects_dir
 from .session_reader import (
     MessageType,
     decode_project_path,
@@ -43,65 +34,55 @@ from .session_reader import (
     parse_jsonl_file,
 )
 from .session_monitor import wait_for_activity
+from .mcp.server import mcp
+from .observability.logging_setup import new_request_context
 
 
-# Initialize settings singleton
-settings = Settings()
+# Domain settings (snippet Settings + the `otel` section)
+settings = get_app_settings()
 
 # Module-level OtelReceiver reference for passing to activity tracker
 _otel_receiver: Optional["OtelReceiver"] = None
 
 
-@asynccontextmanager
-async def lifespan(app):
-    """FastMCP lifespan context manager for OTel receiver lifecycle.
-
-    Starts the OtelReceiver on server startup if enabled, stops it on shutdown.
-    """
+async def start_otel_receiver() -> None:
+    """Start the OTel receiver when enabled (called from the server lifespan_startup region)."""
     global _otel_receiver
-    receiver = None
-
-    # Startup: start OTel receiver if enabled
-    if settings.otel.enabled:
-        if not GRPC_AVAILABLE:
-            logger.warning(
-                "OTel receiver enabled in config but dependencies not installed. "
-                "Install with: pip install -e '.[otel]'"
-            )
-        else:
-            try:
-                receiver = OtelReceiver(
-                    host=settings.otel.receiver_host,
-                    port=settings.otel.receiver_port,
-                )
-                await receiver.start()
-                _otel_receiver = receiver
-                logger.info(
-                    f"OTel receiver started on {settings.otel.receiver_host}:{settings.otel.receiver_port}"
-                )
-            except Exception as e:
-                logger.error(f"Failed to start OTel receiver: {e}", exc_info=True)
-                receiver = None
-                _otel_receiver = None
-
+    if not settings.otel.enabled:
+        return
+    if not GRPC_AVAILABLE:
+        logger.warning(
+            "OTel receiver enabled in config but dependencies not installed. "
+            "Install with: pip install -e '.[otel]'"
+        )
+        return
     try:
-        # Yield control with receiver reference
-        yield {"otel_receiver": receiver}
+        receiver = OtelReceiver(
+            host=settings.otel.receiver_host,
+            port=settings.otel.receiver_port,
+        )
+        await receiver.start()
+        _otel_receiver = receiver
+        logger.info(
+            f"OTel receiver started on {settings.otel.receiver_host}:{settings.otel.receiver_port}"
+        )
+    except Exception as e:
+        logger.error(f"Failed to start OTel receiver: {e}", exc_info=True)
+        _otel_receiver = None
+
+
+async def stop_otel_receiver() -> None:
+    """Stop the OTel receiver if running (called from the server lifespan_shutdown region)."""
+    global _otel_receiver
+    if _otel_receiver is None:
+        return
+    try:
+        await _otel_receiver.stop()
+        logger.info("OTel receiver stopped")
+    except Exception as e:
+        logger.error(f"Error stopping OTel receiver: {e}", exc_info=True)
     finally:
-        # Shutdown: stop OTel receiver if running
-        if receiver is not None:
-            try:
-                await receiver.stop()
-                _otel_receiver = None
-                logger.info("OTel receiver stopped")
-            except Exception as e:
-                logger.error(f"Error stopping OTel receiver: {e}", exc_info=True)
-        # Always drain log queue at shutdown (even on cancellation)
-        from .logging_setup import drain_logs
-        drain_logs()
-
-
-mcp = FastMCP("claude-jsonl-mcp", lifespan=lifespan)
+        _otel_receiver = None
 
 
 def format_relative_time(dt: datetime) -> str:
@@ -318,6 +299,7 @@ def get_session_status(
     Raises:
         ValueError: If session_id not found or file cannot be parsed
     """
+    new_request_context()
     if detail not in ("status", "standard", "full"):
         raise ValueError(f"Invalid detail: {detail}. Must be 'status', 'standard', or 'full'")
 
@@ -439,6 +421,7 @@ def get_last_tool_call(
     Raises:
         ValueError: If the session cannot be located.
     """
+    new_request_context()
     file_path = get_session_file_path(session_id, project_path)
     if file_path is None:
         file_path = find_session_file(session_id)
@@ -564,6 +547,7 @@ def list_sessions(
     Note:
         Returns empty result if ~/.claude/projects/ doesn't exist.
     """
+    new_request_context()
     claude_dir = get_claude_projects_dir()
     start_idx = 0 if cursor is None else max(0, int(cursor))
 
@@ -1038,6 +1022,7 @@ def query_session(
         ValueError: If session_id / mode / format invalid.
         FileNotFoundError: If session file doesn't exist.
     """
+    new_request_context()
     if not session_id:
         raise ValueError("session_id cannot be empty")
     if format not in ("summary", "compact", "full", "text"):
@@ -1464,6 +1449,7 @@ def validate_dispatch(
     Raises:
         ValueError: If level is not in range 1-5 or detail is invalid
     """
+    new_request_context()
     # Use settings defaults if not provided
     if timeout_seconds is None:
         timeout_seconds = settings.server.default_timeout_seconds
@@ -1599,6 +1585,7 @@ async def wait_for_activity_tool(
     Raises:
         ValueError: If the session cannot be located.
     """
+    new_request_context()
     if timeout_seconds is None:
         timeout_seconds = settings.server.default_timeout_seconds
     if poll_interval is None:
@@ -1710,6 +1697,7 @@ def search_session(
     Raises:
         ValueError: If session not found, regex invalid, or mode/format invalid.
     """
+    new_request_context()
     if format not in ("summary", "compact", "full", "text"):
         raise ValueError(
             f"Invalid format: {format}. Must be 'summary', 'text', 'full', or 'compact'"
@@ -2066,6 +2054,7 @@ def get_session_summary(
         Single mode: dict with requested sections + file_state.
         Batch mode: {results: {session_id: summary}, total: N}.
     """
+    new_request_context()
     # Batch mode
     if session_ids is not None:
         if len(session_ids) > 20:
@@ -2136,6 +2125,7 @@ def get_user_prompts(
     Returns:
         Dict with session_id, prompts array, and page_info envelope.
     """
+    new_request_context()
     if mode not in ("snapshot", "live"):
         raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
 
@@ -2186,198 +2176,3 @@ def get_user_prompts(
             "query_session cursor=<row match_cursor>, limit=1, format='text'."
         )
     return result
-
-
-def _write_port_status(port: int, logs_dir) -> None:
-    """Write the actual bound port to a status file for client discovery.
-
-    When a dynamic port fallback occurs, clients need to know which port
-    the server actually bound to. This writes a simple JSON status file
-    alongside the logs.
-    """
-    import json as _json
-    from pathlib import Path
-
-    status_file = Path(logs_dir) / "server_status.json"
-    try:
-        status_file.write_text(
-            _json.dumps({"port": port, "status": "starting"}, indent=2),
-            encoding="utf-8",
-        )
-    except OSError:
-        pass  # Non-critical; log already records the port
-
-
-# Module-level server start time, set at the beginning of main().
-_server_start_time: float = 0.0
-
-
-async def _health_handler(request: Request) -> JSONResponse:
-    """Handle GET /health requests, returning server health status."""
-    from . import __version__
-    from .paths import get_data_dir
-
-    health_data = {
-        "status": "ok",
-        "version": __version__,
-        "uptime_seconds": round(time.time() - _server_start_time, 2),
-        "circuit_breaker": None,
-    }
-
-    # Read circuit breaker state if available
-    cb_path = get_data_dir() / "circuit_breaker_state.json"
-    if cb_path.exists():
-        try:
-            cb_data = json.loads(cb_path.read_text(encoding="utf-8"))
-            health_data["circuit_breaker"] = cb_data
-            health_data["status"] = "degraded"
-        except (json.JSONDecodeError, OSError):
-            pass
-
-    return JSONResponse(health_data)
-
-
-def _main_inner() -> None:
-    """Server startup logic (called by server_entry.py's crash wrapper).
-
-    Separated from main() so server_entry.py can wrap just this call
-    without a duplicate entry point. All startup, logging configuration,
-    port pre-flight, and uvicorn launch live here.
-    """
-    global _server_start_time
-    _server_start_time = time.time()
-
-    from .config import Settings
-    from .paths import ensure_logs_dir
-
-    # Load settings
-    settings = Settings()
-    host = settings.daemon.host
-    port = settings.daemon.port
-    transport = settings.daemon.transport
-
-    # Configure file-based logging so output is captured even when
-    # stderr is not visible (e.g., running as a Windows service worker).
-    logs_dir = ensure_logs_dir()
-    from .logging_setup import setup_logging
-    setup_logging(
-        package_name="claude_jsonl_mcp",
-        log_dir=logs_dir,
-        log_file=logs_dir / "mcp_server.log",
-        service_mode=True,
-    )
-    logger.info(f"Server file logging configured: {logs_dir / 'mcp_server.log'}")
-    logger.info(f"Server starting (PID: {os.getpid()})")
-
-    # Security warning: non-localhost binding is accessible from the network.
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        logger.warning(
-            f"Security warning: server configured to bind to {host}, "
-            "which is accessible from the network. "
-            "Consider using 127.0.0.1 for local-only access."
-        )
-
-    # Pre-flight port check: uvicorn catches OSError internally and does a
-    # graceful shutdown, so the error never propagates to our code. We must
-    # detect port conflicts before binding.
-    _sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        _sock.bind((host, port))
-    except OSError as e:
-        _sock.close()
-        logger.warning(f"Port {port} already in use on {host}: {e}")
-
-        # Dynamic port fallback: scan for next available port
-        original_port = port
-        for candidate in range(port + 1, port + 101):
-            _probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            try:
-                _probe.bind((host, candidate))
-                _probe.close()
-                port = candidate
-                logger.info(
-                    f"Configured port {original_port} unavailable, "
-                    f"using fallback port {port}"
-                )
-                break
-            except OSError:
-                _probe.close()
-                continue
-        else:
-            logger.error(
-                f"No available port in range {original_port + 1}-{original_port + 100}"
-            )
-            sys.exit(48)  # Conventional EADDRINUSE exit code
-    else:
-        # Port is free - release it so the server can bind it
-        _sock.close()
-
-    # Write actual port to status file for client discovery
-    _write_port_status(port, logs_dir)
-
-    logger.info(f"Starting MCP server on {host}:{port} ({transport} transport)")
-
-    # Build the Starlette app and attach /health before starting uvicorn.
-    app = mcp.http_app(transport=transport)
-    app.add_route("/health", _health_handler)
-
-    async def _serve() -> None:
-        config = uvicorn.Config(
-            app,
-            host=host,
-            port=port,
-            log_level="info",
-            lifespan="on",
-            timeout_graceful_shutdown=0,
-        )
-        server = uvicorn.Server(config)
-        async with mcp._lifespan_manager():
-            await server.serve()
-
-    anyio.run(_serve)
-
-
-def main() -> None:
-    """Run the MCP server using configured transport.
-
-    This function is the entry point for the claude-jsonl-mcp server.
-    It starts the FastMCP server with the configured transport type
-    (default: SSE - Server-Sent Events), which allows the daemon to
-    manage the server lifecycle.
-
-    For service/daemon context, prefer ``server_entry.main()`` which adds
-    crash protection around import errors that would otherwise be silent.
-
-    The server exposes 9 MCP tools:
-    - query_session: Query messages from session files
-        (formats: summary | text | full | compact; response-budgeted)
-    - get_session_status: Get quick status overview (batch: session_ids param)
-    - wait_for_activity_tool: Wait for new session activity (message-count
-        or since_cursor size-based wait)
-    - get_last_tool_call: Get last tool call and result
-    - validate_dispatch: Validate subagent dispatch (batch: session_ids param)
-    - list_sessions: List recent sessions
-    - search_session: Search message content by substring or regex
-        (summary previews center on the match; formats as query_session)
-    - get_session_summary: Get structured session overview (batch: session_ids param)
-    - get_user_prompts: Get user messages in order
-
-    Batch support: get_session_status, validate_dispatch, and get_session_summary
-    accept an optional session_ids parameter (list[str], max 20) to query multiple
-    sessions in a single MCP call, reducing N round-trips to 1.
-
-    Configuration:
-        Host, port and transport are loaded from config.json:
-        - daemon.host: Host to bind to (default: 127.0.0.1)
-        - daemon.port: Port to bind to (default: 8422)
-        - daemon.transport: Transport type (default: sse)
-
-    Usage:
-        $ claude-jsonl-mcp
-        $ python -m claude_jsonl_mcp
-    """
-    _main_inner()
-
-
-if __name__ == "__main__":
-    main()

@@ -7,15 +7,15 @@ import time
 
 import typer
 
-from ..paths import get_data_dir, get_logs_dir
+from ...infrastructure.paths import get_data_dir, get_logs_dir
 
-app = typer.Typer(name="daemon", help="MCP server control")
+from . import daemon_app as app  # the snippet's `daemon` group (cli/__init__.py)
 
 
 @app.command()
 def start():
     """Enable MCP server (daemon will start it)."""
-    from ..config import mutate_config
+    from ...app_settings import mutate_config
     mutate_config(daemon_enabled=True)
     typer.echo("Daemon enabled")
 
@@ -23,7 +23,7 @@ def start():
 @app.command()
 def stop():
     """Disable MCP server."""
-    from ..config import mutate_config
+    from ...app_settings import mutate_config
     mutate_config(daemon_enabled=False)
     typer.echo("Daemon disabled")
 
@@ -42,7 +42,7 @@ def status(
     json_output: bool = typer.Option(False, '--json', help='Output as JSON')
 ):
     """Show MCP server status."""
-    from ..daemon.health import check_health
+    from ...observability.health import check_health
 
     result = check_health()
 

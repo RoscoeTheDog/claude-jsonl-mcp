@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_jsonl_mcp.server import (
+from claude_jsonl_mcp.tools import (
     get_last_tool_call as get_last_tool_call_tool,
     truncate_input,
     truncate_result,
@@ -35,7 +35,7 @@ def create_test_session(messages: list[dict]) -> Path:
 
 def _invoke(session_file: Path, session_id: str = "test") -> dict:
     """Helper: monkey-patch session lookup and call get_last_tool_call."""
-    import claude_jsonl_mcp.server as srv
+    import claude_jsonl_mcp.tools as srv
     original = srv.find_session_file
     srv.find_session_file = lambda sid: session_file
     try:

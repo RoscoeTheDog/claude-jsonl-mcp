@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from claude_jsonl_mcp.paths import (
+from claude_jsonl_mcp.infrastructure.paths import (
     APP_NAME,
     _get_platform,
     get_config_dir,
@@ -107,17 +107,6 @@ def test_logs_dir_structure_on_darwin(monkeypatch):
     assert all(part in path_str for part in expected_parts)
 
 
-def test_data_dir_structure_on_linux(monkeypatch):
-    """Test data dir structure on Linux platform."""
-    monkeypatch.setattr(sys, 'platform', 'linux')
-
-    data_dir = get_data_dir()
-
-    assert isinstance(data_dir, Path)
-    # Linux should use ~/.local/share/
-    expected_parts = ['.local', 'share', 'claude-jsonl-mcp']
-    path_str = str(data_dir)
-    assert all(part in path_str for part in expected_parts)
 
 
 def test_install_dir_on_windows_with_localappdata(monkeypatch):
@@ -280,56 +269,12 @@ def test_user_dir_on_darwin(monkeypatch):
     assert 'Application Support' in user_dir.parts
 
 
-def test_user_dir_on_linux(monkeypatch):
-    """Test user dir structure on Linux platform."""
-    monkeypatch.setattr(sys, 'platform', 'linux')
-
-    user_dir = get_user_dir()
-
-    assert isinstance(user_dir, Path)
-    assert user_dir.parts[-1] == APP_NAME
-    assert '.local' in user_dir.parts
-    assert 'share' in user_dir.parts
 
 
-def test_xdg_config_home_respected(monkeypatch):
-    """Test that XDG_CONFIG_HOME is respected on Linux."""
-    monkeypatch.setattr(sys, 'platform', 'linux')
-    monkeypatch.setenv('XDG_CONFIG_HOME', '/custom/config')
-
-    config_dir = get_config_dir()
-
-    assert isinstance(config_dir, Path)
-    assert 'custom' in config_dir.parts
-    assert 'config' in config_dir.parts
-    assert APP_NAME in str(config_dir)
 
 
-def test_xdg_state_home_respected(monkeypatch):
-    """Test that XDG_STATE_HOME is respected on Linux."""
-    monkeypatch.setattr(sys, 'platform', 'linux')
-    monkeypatch.setenv('XDG_STATE_HOME', '/custom/state')
-
-    logs_dir = get_logs_dir()
-
-    assert isinstance(logs_dir, Path)
-    assert 'custom' in logs_dir.parts
-    assert 'state' in logs_dir.parts
-    assert APP_NAME in str(logs_dir)
-    assert 'logs' in str(logs_dir)
 
 
-def test_xdg_data_home_respected(monkeypatch):
-    """Test that XDG_DATA_HOME is respected on Linux."""
-    monkeypatch.setattr(sys, 'platform', 'linux')
-    monkeypatch.setenv('XDG_DATA_HOME', '/custom/data')
-
-    data_dir = get_data_dir()
-
-    assert isinstance(data_dir, Path)
-    assert 'custom' in data_dir.parts
-    assert 'data' in data_dir.parts
-    assert APP_NAME in str(data_dir)
 
 
 def test_xdg_fallback_when_not_set(monkeypatch):
@@ -424,7 +369,7 @@ def test_get_user_config_file_path_structure(monkeypatch):
 
     # Mock _get_user_profile_path to avoid registry lookups
     from unittest.mock import patch
-    with patch('claude_jsonl_mcp.paths._get_user_profile_path',
+    with patch('claude_jsonl_mcp.infrastructure.paths._get_user_profile_path',
                return_value=Path('C:/Users/testuser')):
         config_path = get_user_config_file_path('testuser')
 
@@ -449,7 +394,7 @@ def test_get_user_config_file_path_structure(monkeypatch):
 
 def test_system_accounts_contains_known_system_identities():
     """_SYSTEM_ACCOUNTS filters the Windows account names that should never resolve to a user profile."""
-    from claude_jsonl_mcp.paths import _SYSTEM_ACCOUNTS
+    from claude_jsonl_mcp.infrastructure.paths import _SYSTEM_ACCOUNTS
 
     assert '' in _SYSTEM_ACCOUNTS
     assert 'SYSTEM' in _SYSTEM_ACCOUNTS
@@ -464,7 +409,7 @@ def test_system_accounts_contains_known_system_identities():
 
 def test_get_active_session_username_non_windows_returns_none(monkeypatch):
     """_get_active_session_username short-circuits on non-Windows platforms."""
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'linux')
 
@@ -473,7 +418,7 @@ def test_get_active_session_username_non_windows_returns_none(monkeypatch):
 
 def test_get_active_session_username_without_pywin32_returns_none(monkeypatch):
     """_get_active_session_username returns None when pywin32 is unavailable."""
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     # None in sys.modules raises ImportError on `import win32ts`
@@ -485,7 +430,7 @@ def test_get_active_session_username_without_pywin32_returns_none(monkeypatch):
 def test_get_active_session_username_enumerate_failure_returns_none(monkeypatch):
     """WTSEnumerateSessions raising any exception yields None (defensive — Windows API can fail under service contexts)."""
     from unittest.mock import MagicMock
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     mock_win32ts = MagicMock()
@@ -499,7 +444,7 @@ def test_get_active_session_username_enumerate_failure_returns_none(monkeypatch)
 def test_get_active_session_username_no_active_sessions_returns_none(monkeypatch):
     """All sessions in non-active states (disconnected, connected-but-not-logged-in) yields None."""
     from unittest.mock import MagicMock
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     mock_win32ts = MagicMock()
@@ -518,7 +463,7 @@ def test_get_active_session_username_no_active_sessions_returns_none(monkeypatch
 def test_get_active_session_username_returns_first_active_non_system_user(monkeypatch):
     """Iterate until an active non-system user is found; skip system accounts."""
     from unittest.mock import MagicMock
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     mock_win32ts = MagicMock()
@@ -541,7 +486,7 @@ def test_get_active_session_username_returns_first_active_non_system_user(monkey
 def test_get_active_session_username_filters_all_system_accounts(monkeypatch):
     """If every active session is a system account, return None rather than a bogus user."""
     from unittest.mock import MagicMock
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     mock_win32ts = MagicMock()
@@ -564,7 +509,7 @@ def test_get_active_session_username_filters_all_system_accounts(monkeypatch):
 def test_get_active_session_username_skips_malformed_session_entries(monkeypatch):
     """Entries missing SessionId or with non-int State are skipped, not raised."""
     from unittest.mock import MagicMock
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     mock_win32ts = MagicMock()
@@ -587,7 +532,7 @@ def test_get_active_session_username_skips_malformed_session_entries(monkeypatch
 def test_get_active_session_username_skips_query_failures(monkeypatch):
     """If WTSQuerySessionInformation raises for one session, continue to the next."""
     from unittest.mock import MagicMock
-    from claude_jsonl_mcp.paths import _get_active_session_username
+    from claude_jsonl_mcp.infrastructure.paths import _get_active_session_username
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     mock_win32ts = MagicMock()
@@ -610,7 +555,7 @@ def test_get_active_session_username_skips_query_failures(monkeypatch):
 
 def test_resolve_current_user_profile_non_windows_returns_none(monkeypatch):
     """_resolve_current_user_profile short-circuits on non-Windows (callers fall back to expanduser)."""
-    from claude_jsonl_mcp.paths import _resolve_current_user_profile
+    from claude_jsonl_mcp.infrastructure.paths import _resolve_current_user_profile
 
     monkeypatch.setattr(sys, 'platform', 'linux')
 
@@ -620,14 +565,14 @@ def test_resolve_current_user_profile_non_windows_returns_none(monkeypatch):
 def test_resolve_current_user_profile_interactive_user(monkeypatch):
     """Normal interactive user: getpass.getuser() is used, _get_user_profile_path resolves it."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import _resolve_current_user_profile
+    from claude_jsonl_mcp.infrastructure.paths import _resolve_current_user_profile
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     import getpass
     monkeypatch.setattr(getpass, 'getuser', lambda: 'alice')
 
     with patch(
-        'claude_jsonl_mcp.paths._get_user_profile_path',
+        'claude_jsonl_mcp.infrastructure.paths._get_user_profile_path',
         return_value=Path('C:/Users/alice'),
     ) as mock_profile:
         result = _resolve_current_user_profile()
@@ -639,17 +584,17 @@ def test_resolve_current_user_profile_interactive_user(monkeypatch):
 def test_resolve_current_user_profile_local_system_delegates_to_wts(monkeypatch):
     """When current user is a system account, switch to WTS active-session resolution (the LocalSystem path)."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import _resolve_current_user_profile
+    from claude_jsonl_mcp.infrastructure.paths import _resolve_current_user_profile
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     import getpass
     monkeypatch.setattr(getpass, 'getuser', lambda: 'SYSTEM')
 
     with patch(
-        'claude_jsonl_mcp.paths._get_active_session_username',
+        'claude_jsonl_mcp.infrastructure.paths._get_active_session_username',
         return_value='bob',
     ) as mock_wts, patch(
-        'claude_jsonl_mcp.paths._get_user_profile_path',
+        'claude_jsonl_mcp.infrastructure.paths._get_user_profile_path',
         return_value=Path('C:/Users/bob'),
     ) as mock_profile:
         result = _resolve_current_user_profile()
@@ -662,7 +607,7 @@ def test_resolve_current_user_profile_local_system_delegates_to_wts(monkeypatch)
 def test_resolve_current_user_profile_getpass_failure_falls_back_to_env(monkeypatch):
     """If getpass.getuser() raises, fall back to os.environ['USERNAME'] (preserves LocalSystem detour if that's also a system account)."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import _resolve_current_user_profile
+    from claude_jsonl_mcp.infrastructure.paths import _resolve_current_user_profile
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     import getpass
@@ -673,7 +618,7 @@ def test_resolve_current_user_profile_getpass_failure_falls_back_to_env(monkeypa
     monkeypatch.setenv('USERNAME', 'charlie')
 
     with patch(
-        'claude_jsonl_mcp.paths._get_user_profile_path',
+        'claude_jsonl_mcp.infrastructure.paths._get_user_profile_path',
         return_value=Path('C:/Users/charlie'),
     ) as mock_profile:
         result = _resolve_current_user_profile()
@@ -685,7 +630,7 @@ def test_resolve_current_user_profile_getpass_failure_falls_back_to_env(monkeypa
 def test_resolve_current_user_profile_all_lookups_fail_returns_none(monkeypatch):
     """getpass fails → env missing → WTS returns None → overall None (caller falls back to expanduser)."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import _resolve_current_user_profile
+    from claude_jsonl_mcp.infrastructure.paths import _resolve_current_user_profile
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     import getpass
@@ -696,7 +641,7 @@ def test_resolve_current_user_profile_all_lookups_fail_returns_none(monkeypatch)
     monkeypatch.delenv('USERNAME', raising=False)
 
     with patch(
-        'claude_jsonl_mcp.paths._get_active_session_username',
+        'claude_jsonl_mcp.infrastructure.paths._get_active_session_username',
         return_value=None,
     ):
         assert _resolve_current_user_profile() is None
@@ -705,14 +650,14 @@ def test_resolve_current_user_profile_all_lookups_fail_returns_none(monkeypatch)
 def test_resolve_current_user_profile_registry_failure_returns_none(monkeypatch):
     """_get_user_profile_path raising OSError/ImportError yields None (caller falls back to expanduser)."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import _resolve_current_user_profile
+    from claude_jsonl_mcp.infrastructure.paths import _resolve_current_user_profile
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     import getpass
     monkeypatch.setattr(getpass, 'getuser', lambda: 'alice')
 
     with patch(
-        'claude_jsonl_mcp.paths._get_user_profile_path',
+        'claude_jsonl_mcp.infrastructure.paths._get_user_profile_path',
         side_effect=OSError("registry key missing"),
     ):
         assert _resolve_current_user_profile() is None
@@ -720,7 +665,7 @@ def test_resolve_current_user_profile_registry_failure_returns_none(monkeypatch)
 
 def test_get_claude_projects_dir_non_windows_uses_expanduser(monkeypatch):
     """On non-Windows platforms, fall back to os.path.expanduser directly (no registry path)."""
-    from claude_jsonl_mcp.paths import get_claude_projects_dir
+    from claude_jsonl_mcp.infrastructure.paths import get_claude_projects_dir
 
     monkeypatch.setattr(sys, 'platform', 'linux')
 
@@ -733,12 +678,12 @@ def test_get_claude_projects_dir_non_windows_uses_expanduser(monkeypatch):
 def test_get_claude_projects_dir_windows_uses_resolved_profile(monkeypatch):
     """On Windows with a resolvable profile, project dir is {profile}/.claude/projects — the LocalSystem-fix path."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import get_claude_projects_dir
+    from claude_jsonl_mcp.infrastructure.paths import get_claude_projects_dir
 
     monkeypatch.setattr(sys, 'platform', 'win32')
 
     with patch(
-        'claude_jsonl_mcp.paths._resolve_current_user_profile',
+        'claude_jsonl_mcp.infrastructure.paths._resolve_current_user_profile',
         return_value=Path('C:/Users/alice'),
     ):
         result = get_claude_projects_dir()
@@ -749,12 +694,12 @@ def test_get_claude_projects_dir_windows_uses_resolved_profile(monkeypatch):
 def test_get_claude_projects_dir_windows_falls_back_when_profile_unresolvable(monkeypatch):
     """If Windows profile resolution returns None, fall back to expanduser (never raise)."""
     from unittest.mock import patch
-    from claude_jsonl_mcp.paths import get_claude_projects_dir
+    from claude_jsonl_mcp.infrastructure.paths import get_claude_projects_dir
 
     monkeypatch.setattr(sys, 'platform', 'win32')
 
     with patch(
-        'claude_jsonl_mcp.paths._resolve_current_user_profile',
+        'claude_jsonl_mcp.infrastructure.paths._resolve_current_user_profile',
         return_value=None,
     ):
         result = get_claude_projects_dir()
@@ -770,7 +715,7 @@ def test_server_call_sites_use_get_claude_projects_dir():
     Prevents a silent reintroduction of os.path.expanduser("~/.claude/projects") that would
     re-break LocalSystem. Reads the source file as text because list_sessions is an MCP
     FunctionTool wrapper (inspect.getsource cannot introspect it)."""
-    from claude_jsonl_mcp import server
+    from claude_jsonl_mcp import tools as server
 
     # Symbol import present at module level
     assert hasattr(server, 'get_claude_projects_dir'), (

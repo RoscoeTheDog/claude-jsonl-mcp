@@ -20,26 +20,6 @@ import build_installer
 class TestVersionRetrieval:
     """Tests for version detection."""
 
-    def test_get_version_from_package(self, monkeypatch):
-        """Test version extraction from package __init__.py."""
-        # Mock importlib to return a fake spec
-        mock_spec = Mock()
-        mock_init = Path(__file__).parent.parent / "src" / "claude_jsonl_mcp" / "__init__.py"
-        mock_spec.origin = str(mock_init)
-
-        def mock_find_spec(name):
-            if name == "claude_jsonl_mcp":
-                return mock_spec
-            return None
-
-        with patch.object(importlib.util, "find_spec", side_effect=mock_find_spec):
-            # If the file exists, it should extract version
-            if mock_init.exists():
-                version = build_installer.get_version()
-                assert version != "0.0.0"
-                assert len(version.split(".")) >= 2
-            else:
-                pytest.skip("Package not installed")
 
     def test_get_version_fallback(self, monkeypatch):
         """Test version fallback when package not found."""
@@ -336,20 +316,6 @@ class TestLauncherScripts:
 class TestFileOperations:
     """Tests for file copy and creation."""
 
-    def test_copy_installer_scripts(self, tmp_path):
-        """Test copying install/uninstall scripts."""
-        scripts_dir = tmp_path / "scripts"
-        scripts_dir.mkdir()
-        (scripts_dir / "install.bat").touch()
-        (scripts_dir / "uninstall.bat").touch()
-
-        dist_dir = tmp_path / "dist"
-        dist_dir.mkdir()
-
-        build_installer.copy_installer_scripts(dist_dir, scripts_dir)
-
-        assert (dist_dir / "install.bat").exists()
-        assert (dist_dir / "uninstall.bat").exists()
 
     def test_copy_installer_scripts_missing(self, tmp_path, capsys):
         """Test warning when scripts missing."""

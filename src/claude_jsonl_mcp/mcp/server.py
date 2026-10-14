@@ -160,6 +160,8 @@ async def _server_lifespan(app: FastMCP) -> AsyncIterator[None]:
     # from PACKAGE_NAME.io.background_tasks import background_registry
     # await background_registry.start()
     # logger.info("Background task registry started")
+    from ..tools import start_otel_receiver
+    await start_otel_receiver()  # Layer 3 liveness; no-op unless otel.enabled
     # [TEMPLATE:END id=lifespan_startup]
 
     try:
@@ -173,6 +175,8 @@ async def _server_lifespan(app: FastMCP) -> AsyncIterator[None]:
         # client_logger.close()
         # await background_registry.shutdown()
         # logger.info("Background task registry shut down")
+        from ..tools import stop_otel_receiver
+        await stop_otel_receiver()
         # [TEMPLATE:END id=lifespan_shutdown]
 
         # Flush loguru async queue to ensure no log messages are lost (USL)
@@ -232,6 +236,7 @@ async def health_endpoint(request):
 #     """Tool description."""
 #     new_request_context()  # All logs within this call share a request_id
 #     ...
+from .. import tools  # noqa: E402, F401  -- registers the claude-jsonl-mcp session tools
 
 # ---------------------------------------------------------------------------
 # Entry point

@@ -20,8 +20,11 @@ from pathlib import Path
 
 import typer
 
-from ..config import DEFAULT_PORT, DaemonConfig, Settings, find_available_port
-from ..paths import (
+from ...app_settings import AppSettings as Settings
+from ...config.config_init import find_available_port
+from ...config.settings import DaemonConfig
+from ...template_values import DEFAULT_PORT
+from ...infrastructure.paths import (
     APP_NAME,
     get_config_dir,
     get_config_file_path,
@@ -62,8 +65,11 @@ def _configure_claude_code_cli(port: int, force: bool = False) -> bool:
     """Add the MCP server entry to ~/.claude.json.
 
     Args:
-        port: Port number for the SSE endpoint.
+        port: Port number for the streamable-HTTP endpoint (/mcp).
         force: If True, overwrite existing entry.
+
+    A pre-8.0.0 SSE entry ({"type": "sse", ".../sse"}) is stale -- the daemon no
+    longer serves SSE -- so it is rewritten even without force.
 
     Returns:
         True if configuration was written, False if skipped.
@@ -85,15 +91,17 @@ def _configure_claude_code_cli(port: int, force: bool = False) -> bool:
 
     # Check if already configured
     appname = "claude-jsonl-mcp"
-    if appname in config["mcpServers"] and not force:
+    existing = config["mcpServers"].get(appname) or {}
+    stale_sse = existing.get("type") == "sse"
+    if appname in config["mcpServers"] and not force and not stale_sse:
         existing_url = config["mcpServers"][appname].get("url", "")
         print_step(f"Claude Code CLI already configured (endpoint: {existing_url})")
         return False
 
-    # Write the SSE endpoint
+    # Write the streamable-HTTP endpoint (same shape scripts/configure_claude_code.py writes)
     config["mcpServers"][appname] = {
-        "type": "sse",
-        "url": f"http://127.0.0.1:{port}/sse",
+        "type": "http",
+        "url": f"http://127.0.0.1:{port}/mcp",
     }
 
     # Create backup if file exists
@@ -151,6 +159,11 @@ def wizard(
     typer.echo(f"  {APP_NAME} - User Setup Wizard")
     typer.echo("============================================")
     typer.echo("")
+
+    # ---- Step 0: migrate a pre-8.0.0 config file (transport "sse" fails validation) ----
+    from ...app_settings import migrate_legacy_config
+    if migrate_legacy_config():
+        print_step("Migrated config: daemon.transport sse -> streamable-http")
 
     # ---- Step 1: Prerequisites ----
     typer.echo("[1/5] Checking system prerequisites...")
@@ -270,9 +283,9 @@ def wizard(
     except Exception as e:
         print_error(f"Failed to configure Claude Code CLI: {e}")
         typer.echo("       You can configure manually by adding to ~/.claude.json:")
-        typer.echo(f'       "claude-jsonl-mcp": {{"type": "sse", "url": "http://127.0.0.1:{selected_port}/sse"}}')
+        typer.echo(f'       "claude-jsonl-mcp": {{"type": "http", "url": "http://127.0.0.1:{selected_port}/mcp"}}')
 
-    typer.echo(f"  SSE endpoint: http://127.0.0.1:{selected_port}/sse")
+    typer.echo(f"  MCP endpoint: http://127.0.0.1:{selected_port}/mcp")
     typer.echo("")
 
     # ---- Verify connectivity (informational, not a failure) ----
@@ -288,3 +301,9 @@ def wizard(
     typer.echo("  Setup Complete!")
     typer.echo("============================================")
     typer.echo("Restart Claude Code CLI to connect.")
+
+
+# Register the wizard on the snippet's root app (cli/__init__.py domain_command_imports).
+from . import app as _root_app  # noqa: E402
+
+_root_app.add_typer(app, name="setup")

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_jsonl_mcp.server import (
+from claude_jsonl_mcp.tools import (
     search_session as search_session_tool,
     get_session_summary as get_session_summary_tool,
     get_user_prompts as get_user_prompts_tool,
@@ -351,7 +351,7 @@ class TestSearchSession:
         """Helper: create session file, run search, cleanup."""
         session_file = create_test_session(messages)
         # Monkey-patch find_session_file to return our temp file
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -459,7 +459,7 @@ class TestGetSessionSummary:
     def _summarize(self, messages, **kwargs):
         """Helper: create session file, run summary, cleanup."""
         session_file = create_test_session(messages)
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -565,7 +565,7 @@ class TestGetSessionSummary:
         """In batch mode, default array_limit drops from 50 to 10 to
         protect against response-size multiplication."""
         session_file = create_test_session(build_session())
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -603,7 +603,7 @@ class TestGetSessionSummary:
         for i in range(6):
             large_messages.extend(build_session())
         session_file = create_test_session(large_messages)
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -626,7 +626,7 @@ class TestGetSessionSummary:
         for i in range(6):
             large_messages.extend(build_session())
         session_file = create_test_session(large_messages)
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -650,7 +650,7 @@ class TestGetUserPrompts:
     def _get_prompts(self, messages, **kwargs):
         """Helper: create session file, run get_user_prompts, cleanup."""
         session_file = create_test_session(messages)
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -737,7 +737,7 @@ class TestGetSessionStatusDetail:
     def _get_status(self, messages, **kwargs):
         """Helper: create session file, monkey-patch, run get_session_status, cleanup."""
         session_file = create_test_session(messages)
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -809,7 +809,7 @@ class TestGetSessionStatusDetail:
     def test_batch_mode_respects_detail(self):
         """Batch mode passes detail through to each session."""
         session_file = create_test_session(build_session())
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original = srv.find_session_file
         srv.find_session_file = lambda sid: session_file
         try:
@@ -832,7 +832,7 @@ class TestValidateDispatchDetail:
     def _validate(self, messages, **kwargs):
         """Helper: create session file, monkey-patch find_session_file, run validate_dispatch."""
         session_file = create_test_session(messages)
-        import claude_jsonl_mcp.server as srv
+        import claude_jsonl_mcp.tools as srv
         original_find = srv.find_session_file
 
         # Also patch get_session_file_path since validate_dispatch uses it
