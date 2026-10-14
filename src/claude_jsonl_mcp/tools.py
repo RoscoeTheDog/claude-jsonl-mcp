@@ -24,7 +24,14 @@ from .app_settings import get_app_settings
 from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
 from dataclasses import asdict
 
-from .pagination import FileState, PageInfo, _iter_lines_with_offsets, read_page
+from .pagination import (
+    DEFAULT_PAGE_LIMIT_BYTES,
+    FileState,
+    PageInfo,
+    _iter_lines_with_offsets,
+    _maybe_truncate_content,
+    read_page,
+)
 from .infrastructure.paths import get_claude_projects_dir
 from .session_reader import (
     MessageType,
@@ -1982,10 +1989,417 @@ def _make_search_matcher(query: str, regex: bool, message_types: Optional[list[s
     return match_type, query_lower, pattern
 
 
+# Tool-call filters (issue #7). A tool call is a tool_use block paired by
+# tool_use_id with the tool_result record that answers it. The outcome
+# comes from that result record: the harness stamps `toolDenialKind` on
+# the result of a call that never ran (measured 2026-10-14, CLI
+# 2.1.278-2.1.296: "user-rejected", "permission-rule" for a PreToolUse
+# hook or permission rule, "interrupted"); older records carry only the
+# result text. "pending" = no tool_result before the end of the searched
+# window (still running, or the session ended first); "unknown" = none
+# within TOOL_RESULT_LOOKAHEAD_BYTES.
+TOOL_CALL_OUTCOMES = ("ok", "error", "rejected", "interrupted", "pending", "unknown")
+TOOL_CALL_GROUP_BY = ("tool_name", "outcome", "session")
+# Bytes read past a tool_use to find its tool_result. Measured 2026-10-14
+# over 21,042 pairs in 7 days of transcripts: largest gap 146 KB.
+TOOL_RESULT_LOOKAHEAD_BYTES = 1024 * 1024
+# count_only group_by returns at most this many groups; the rest are summed.
+MAX_COUNT_GROUPS = 50
+_GROUP_KEY_CHARS = 128
+# Response bytes search_sessions holds back for the `groups` fields.
+_GROUPS_RESERVE = MAX_COUNT_GROUPS * (_GROUP_KEY_CHARS + 24) + 128
+# The input field tool_input matches for these tools; other tools match
+# their whole input as JSON.
+_TOOL_INPUT_FIELDS = {
+    "Bash": "command",
+    "PowerShell": "command",
+    "Edit": "file_path",
+    "MultiEdit": "file_path",
+    "Write": "file_path",
+    "Read": "file_path",
+    "NotebookEdit": "notebook_path",
+}
+_REJECTED_TEXT = "The user doesn't want to proceed with this tool use"
+_HOOK_DENIED_RE = re.compile(r"PreToolUse:\S+ hook error")
+
+
+def _tool_input_text(name: Optional[str], tool_input: dict) -> str:
+    """The text tool_input matches: Bash `command`, Edit/Write `file_path`, ..."""
+    field = _TOOL_INPUT_FIELDS.get(name or "")
+    if field is not None and isinstance(tool_input.get(field), str):
+        return tool_input[field]
+    return json.dumps(tool_input, ensure_ascii=False)
+
+
+def _tool_call_outcome(record: dict, block: dict) -> tuple[str, Optional[str]]:
+    """(outcome, toolDenialKind) of a tool_result block and its record."""
+    denial = record.get("toolDenialKind")
+    if denial == "interrupted":
+        return "interrupted", denial
+    if isinstance(denial, str) and denial:
+        return "rejected", denial
+    result = record.get("toolUseResult")
+    if isinstance(result, dict) and result.get("interrupted") is True:
+        return "interrupted", None
+    text = truncate_result(block.get("content", ""), 200)
+    if result == "User rejected tool use" or text.startswith(_REJECTED_TEXT):
+        return "rejected", None
+    if text.startswith("[Request interrupted by user"):
+        return "interrupted", None
+    if block.get("is_error"):
+        if _HOOK_DENIED_RE.match(text):
+            return "rejected", None
+        return "error", None
+    return "ok", None
+
+
+def _pair_tool_result(path: Path, start: int, ceiling: int, use: dict) -> dict:
+    """Find the tool_result answering one tool_use, reading forward from
+    `start` (the end of the tool_use line) up to `ceiling` and at most
+    TOOL_RESULT_LOOKAHEAD_BYTES. The look-ahead is independent of where a
+    page stops, so a page that ends between a use and its result still
+    reports the outcome.
+    """
+    tool_use_id = use.get("tool_use_id")
+    end = min(ceiling, start + TOOL_RESULT_LOOKAHEAD_BYTES)
+    if isinstance(tool_use_id, str) and tool_use_id:
+        needle = tool_use_id.encode("utf-8")
+        for line_start, _line_end, line in _iter_lines_with_offsets(path, start, end):
+            if needle not in line or b"tool_result" not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict) or record.get("type") != "user":
+                continue
+            content = get_message_content(record)
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if (isinstance(block, dict) and block.get("type") == "tool_result"
+                        and block.get("tool_use_id") == tool_use_id):
+                    outcome, denial = _tool_call_outcome(record, block)
+                    result_msg = dict_to_parsed_message(record)
+                    duration = None
+                    if not (use["use_missing_ts"] or result_msg.timestamp_missing):
+                        duration = round(
+                            (result_msg.timestamp - use["use_ts"]).total_seconds(), 3
+                        )
+                    return {
+                        "outcome": outcome,
+                        "denial_kind": denial,
+                        "result_cursor": line_start,
+                        "duration_s": duration,
+                        "result_content": block.get("content", ""),
+                    }
+        unpaired = "pending" if end >= ceiling else "unknown"
+    else:
+        unpaired = "unknown"
+    return {"outcome": unpaired, "denial_kind": None, "result_cursor": None,
+            "duration_s": None, "result_content": None}
+
+
+def _make_tool_call_filter(
+    tool_name, tool_input: Optional[str], outcome, regex: bool,
+    group_by: Optional[str], match_type, query: str,
+    message_types: Optional[list[str]],
+):
+    """The tool-call filters search_session and search_sessions share.
+
+    Returns None when no tool-call filter is asked for (the searches then
+    match records exactly as before). Otherwise returns calls(data, path,
+    line_end, ceiling) -> the record's tool calls that pass every filter:
+    tool_name (exact, or any of a list), tool_input (substring, or regex
+    when `regex`, over _tool_input_text), the search's own query and
+    message_types over the tool_use record, then outcome from the paired
+    tool_result. Each call is a dict: tool, tool_use_id, input, use_ts,
+    use_missing_ts, outcome, denial_kind, result_cursor, duration_s,
+    result_content.
+
+    Raises:
+        ValueError: On an unknown outcome or group_by, or a bad regex.
+    """
+    if group_by is not None and group_by not in TOOL_CALL_GROUP_BY:
+        raise ValueError(
+            f"Invalid group_by: {group_by}. Must be one of {', '.join(TOOL_CALL_GROUP_BY)}"
+        )
+    names = [tool_name] if isinstance(tool_name, str) else list(tool_name or [])
+    outcomes = [outcome] if isinstance(outcome, str) else list(outcome or [])
+    if not (names or tool_input is not None or outcomes
+            or group_by in ("tool_name", "outcome")):
+        return None
+    bad = [o for o in outcomes if o not in TOOL_CALL_OUTCOMES]
+    if bad:
+        raise ValueError(
+            f"Invalid outcome: {bad[0]}. Must be one of {', '.join(TOOL_CALL_OUTCOMES)}"
+        )
+    name_set = set(names) or None
+    outcome_set = set(outcomes) or None
+    input_pattern = None
+    input_lower = None
+    if tool_input is not None:
+        if regex:
+            try:
+                input_pattern = re.compile(tool_input, re.IGNORECASE)
+            except re.error as e:
+                raise ValueError(f"Invalid tool_input regex: {e}")
+        else:
+            input_lower = tool_input.lower()
+    record_check = match_type if (query or message_types) else None
+
+    def calls(data: dict, path: Path, line_end: int, ceiling: int) -> list[dict]:
+        if data.get("type") != "assistant":
+            return []
+        content = get_message_content(data)
+        if not isinstance(content, list):
+            return []
+        found = []
+        msg = None
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            name = block.get("name")
+            if name_set is not None and name not in name_set:
+                continue
+            block_input = block.get("input")
+            if not isinstance(block_input, dict):
+                block_input = {}
+            if input_pattern is not None or input_lower is not None:
+                text = _tool_input_text(name, block_input)
+                if input_pattern is not None:
+                    if not input_pattern.search(text):
+                        continue
+                elif input_lower not in text.lower():
+                    continue
+            if msg is None:
+                if record_check is not None and record_check(data) is None:
+                    return []
+                msg = dict_to_parsed_message(data)
+            call = {
+                "tool": name,
+                "tool_use_id": block.get("id"),
+                "input": block_input,
+                "use_ts": msg.timestamp,
+                "use_missing_ts": msg.timestamp_missing,
+            }
+            call.update(_pair_tool_result(path, line_end, ceiling, call))
+            if outcome_set is not None and call["outcome"] not in outcome_set:
+                continue
+            found.append(call)
+        return found
+
+    return calls
+
+
+def _tool_call_fields(call: dict, previews: bool) -> dict:
+    """The pairing fields a tool-call hit carries: locators and numbers,
+    plus truncated input/result previews (truncate_input/truncate_result
+    limits) when `previews`."""
+    fields = {
+        "tool_use_id": call["tool_use_id"],
+        "outcome": call["outcome"],
+        "result_cursor": call["result_cursor"],
+        "duration_s": call["duration_s"],
+    }
+    if call["denial_kind"]:
+        fields["denial_kind"] = call["denial_kind"]
+    if previews:
+        fields["input_preview"] = truncate_input(call["input"])
+        content = call["result_content"]
+        fields["result_preview"] = None if content is None else truncate_result(content)
+    return fields
+
+
+def _group_key(call: Optional[dict], group_by: str, session_id: str) -> str:
+    if group_by == "session" or call is None:
+        return session_id
+    if group_by == "tool_name":
+        return str(call["tool"])[:_GROUP_KEY_CHARS]
+    return call["outcome"]
+
+
+def _capped_groups(groups: Counter) -> dict:
+    """count_only group_by fields: at most MAX_COUNT_GROUPS groups (largest
+    first), the rest summed in groups_other."""
+    ranked = sorted(groups.items(), key=lambda kv: (-kv[1], kv[0]))
+    out = {"groups": dict(ranked[:MAX_COUNT_GROUPS])}
+    rest = ranked[MAX_COUNT_GROUPS:]
+    if rest:
+        out["groups_other"] = {"groups": len(rest), "count": sum(n for _, n in rest)}
+    return out
+
+
+def _search_entry(
+    m, match_cursor: int, format: str, query_lower: str, pattern,
+    max_message_bytes: Optional[int],
+) -> tuple[dict, bool]:
+    """One search_session match in `format`. Returns (entry, content_was_cut)."""
+    was_cut = False
+    if format == "summary":
+        searchable = _extract_searchable_text(m)
+        preview, match_count = _match_window(searchable, query_lower, pattern)
+        entry = {
+            "match_cursor": match_cursor,
+            "type": m.type.value,
+            "tool": m.tool_name if m.tool_name else None,
+            "timestamp": _ts(m),
+            "ago": _ago(m),
+            "preview": preview,
+            "match_count": match_count,
+        }
+        if len(searchable) > len(preview):
+            entry["full_chars"] = len(searchable)
+    elif format == "text":
+        text = _extract_text_blocks(m)
+        text, text_cut, full_chars = _capped_text(text, max_message_bytes)
+        entry = {
+            "match_cursor": match_cursor,
+            "type": m.type.value,
+            "tool": m.tool_name if m.tool_name else None,
+            "timestamp": _ts(m),
+            "ago": _ago(m),
+            "text": text,
+        }
+        if text_cut:
+            entry["text_truncated"] = True
+            entry["full_chars"] = full_chars
+            was_cut = True
+    elif format == "compact":
+        entry = {
+            "match_cursor": match_cursor,
+            "type": m.type.value,
+            "timestamp": _ts(m),
+            "session_id": m.session_id,
+            "tool_name": m.tool_name,
+            "tool_id": m.tool_id,
+        }
+    else:  # full
+        if isinstance(m.content.get("content"), dict) and m.content["content"].get("_truncated"):
+            was_cut = True
+        entry = {
+            "match_cursor": match_cursor,
+            "type": m.type.value,
+            "timestamp": _ts(m),
+            "session_id": m.session_id,
+            "tool_name": m.tool_name,
+            "tool_id": m.tool_id,
+            "content": m.content,
+        }
+    if m.type == MessageType.ATTACHMENT:
+        entry["attachment_type"] = attachment_type(m.content)
+    return entry, was_cut
+
+
+def _tool_call_page(
+    session_file: Path,
+    tool_calls,
+    *,
+    cursor: Optional[int],
+    limit: int,
+    mode: str,
+    snapshot_at: Optional[int],
+    format: str,
+    query_lower: str,
+    pattern,
+    max_message_bytes: Optional[int],
+    max_response_bytes: int,
+) -> tuple[list, int, dict]:
+    """One search_session content page of tool calls.
+
+    read_page's pagination contract (byte cursor, snapshot ceiling, the
+    DEFAULT_PAGE_LIMIT_BYTES scan cap once a hit is held, stop_reason),
+    with every format held under max_response_bytes: a record's hits are
+    kept or left whole, and the page stops BEFORE a record that would
+    cross the budget (at least one record is always returned). Returns
+    (matches, truncated_count, page_info dict).
+    """
+    start = 0 if cursor is None else max(0, int(cursor))
+    file_size = session_file.stat().st_size
+    if mode == "snapshot":
+        echoed = snapshot_at if snapshot_at is not None else file_size
+        ceiling = min(echoed, file_size)
+    else:
+        echoed = None
+        ceiling = file_size
+
+    matches: list[dict] = []
+    truncated_count = 0
+    records = 0
+    used = 0
+    consumed = 0
+    last_end = start
+    stop_reason = "eof"
+    hasher = hashlib.sha1()
+    for line_start, line_end, line in _iter_lines_with_offsets(session_file, start, ceiling):
+        if matches and consumed + len(line) > DEFAULT_PAGE_LIMIT_BYTES:
+            stop_reason = "scan_cap"
+            break
+        last_end = line_end
+        consumed += len(line)
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        calls = tool_calls(data, session_file, line_end, ceiling)
+        if not calls:
+            continue
+        if format == "full":
+            data = _maybe_truncate_content(data, max_message_bytes)
+        m = dict_to_parsed_message(data)
+        entries = []
+        cut = 0
+        for call in calls:
+            entry, was_cut = _search_entry(
+                m, line_start, format, query_lower, pattern, max_message_bytes
+            )
+            if format == "summary" and not query_lower:
+                # No query: input_preview below carries the input.
+                for key in ("preview", "match_count", "full_chars"):
+                    entry.pop(key, None)
+            entry.update(_tool_call_fields(call, previews=(format == "summary")))
+            entries.append(entry)
+            cut += was_cut
+        cost = sum(len(json.dumps(e, default=str)) + 2 for e in entries)
+        if matches and used + cost + _WALK_ENVELOPE_RESERVE > max_response_bytes:
+            stop_reason = "response_budget"
+            last_end = line_start
+            consumed -= len(line)
+            break
+        matches.extend(entries)
+        truncated_count += cut
+        used += cost
+        records += 1
+        hasher.update(line)
+        if len(matches) >= limit:
+            stop_reason = "limit"
+            break
+
+    has_more = last_end < ceiling
+    if not has_more:
+        stop_reason = "eof"
+    page_info = PageInfo(
+        cursor_start=start,
+        cursor_end=last_end,
+        next_cursor=last_end if has_more else None,
+        has_more=has_more,
+        mode=mode,  # type: ignore[arg-type]
+        snapshot_at=echoed,
+        page_bytes=consumed,
+        page_messages=records,
+        page_hash="sha1:" + hasher.hexdigest(),
+        file_state=FileState.from_path(session_file),
+        stop_reason=stop_reason,
+    ).to_dict()
+    return matches, truncated_count, page_info
+
+
 @mcp.tool()
 def search_session(
     session_id: str,
-    query: str,
+    query: str = "",
     message_types: Optional[list[str]] = None,
     limit: int = 20,
     format: str = "summary",
@@ -1998,6 +2412,10 @@ def search_session(
     max_response_bytes: int = 65536,
     count_only: bool = False,
     max_seconds: float = 10.0,
+    tool_name: Optional[str | list[str]] = None,
+    tool_input: Optional[str] = None,
+    outcome: Optional[str | list[str]] = None,
+    group_by: Optional[str] = None,
 ) -> dict:
     """Search message content within a session (paginated). Formats:
     summary (preview CENTERED ON THE MATCH + match_count) | text (full
@@ -2027,9 +2445,26 @@ def search_session(
     that record lives in the file. Use it with query_session(cursor=...,
     limit=1) to fetch the record whole or its surrounding context.
 
+    Tool-call filters (tool_name, tool_input, outcome, or group_by
+    tool_name|outcome) make each hit ONE tool call: the tool_use record
+    (match_cursor) paired by tool_use_id with its tool_result
+    (result_cursor), carrying tool_use_id, outcome, duration_s and, when
+    the harness recorded one, denial_kind. format="summary" adds
+    input_preview and result_preview (truncate_input/truncate_result
+    limits) and keeps preview/match_count only when a query is given;
+    other formats add locators only. The paired result is looked
+    for up to 1 MiB past the tool_use, past the page's end but never past
+    the snapshot ceiling. outcome is ok | error | rejected (a user or a
+    PreToolUse hook/permission rule refused it) | interrupted | pending
+    (no result before the window end) | unknown (none within 1 MiB).
+    Every format stays under max_response_bytes in this mode.
+    count_only with group_by=tool_name|outcome|session adds `groups`
+    ({key: count}, at most 50; the rest summed in `groups_other`).
+
     Args:
         session_id: Session UUID to search.
         query: Search string (case-insensitive substring by default).
+            "" matches every record (or every tool call).
         message_types: Filter to specific message types before searching
             (facet-aware; see query_session).
         limit: Max matches per page (default 20).
@@ -2048,13 +2483,22 @@ def search_session(
             (format, limit and the byte caps do not apply).
         max_seconds: Time budget for one count_only call (default 10,
             clamped to 0-60). Ignored for content pages.
+        tool_name: Only tool calls of this tool, or of any in a list
+            (exact names: "Bash", "Edit", "mcp__server__tool").
+        tool_input: Only tool calls whose input matches: case-insensitive
+            substring, or a pattern when `regex`. Matched against Bash /
+            PowerShell `command`, Edit / Write / Read `file_path`,
+            NotebookEdit `notebook_path`, else the whole input as JSON.
+        outcome: Only tool calls with this outcome, or any in a list.
+        group_by: With count_only: "tool_name" | "outcome" | "session".
 
     Returns:
         Dict with `matches` array, `page_info` envelope and the coverage
         fields; a `hint` key appears only when content was truncated.
 
     Raises:
-        ValueError: If session not found, regex invalid, or mode/format invalid.
+        ValueError: If session not found, regex invalid, or
+            mode/format/outcome/group_by invalid.
     """
     new_request_context()
     if format not in ("summary", "compact", "full", "text"):
@@ -2063,6 +2507,8 @@ def search_session(
         )
     if mode not in ("snapshot", "live"):
         raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
+    if group_by is not None and not count_only:
+        raise ValueError("group_by needs count_only=True")
 
     session_file = get_session_file_path(session_id, project_path)
     if session_file is None:
@@ -2074,6 +2520,9 @@ def search_session(
     # non-matches as "advance cursor, don't yield" -- giving us a search
     # that paginates over MATCHES while linearly scanning the file.
     _match_type, query_lower, pattern = _make_search_matcher(query, regex, message_types)
+    tool_calls = _make_tool_call_filter(
+        tool_name, tool_input, outcome, regex, group_by, _match_type, query, message_types
+    )
 
     def _filter(data: dict) -> bool:
         return _match_type(data) is not None
@@ -2087,80 +2536,50 @@ def search_session(
             mode=mode,
             snapshot_at=snapshot_at,
             max_seconds=max_seconds,
+            tool_calls=tool_calls,
+            group_by=group_by,
+            session_id=session_id,
         )
 
-    content_bearing = format in ("full", "text")
-    page = read_page(
-        session_file,
-        cursor=cursor,
-        limit=limit,
-        mode=mode,  # type: ignore[arg-type]
-        snapshot_at=snapshot_at,
-        filter_fn=_filter,
-        max_message_bytes=max_message_bytes,
-        apply_message_cap=(format == "full"),
-        response_byte_budget=(max_response_bytes if content_bearing else None),
-    )
+    if tool_calls is not None:
+        result_matches, truncated_count, page_info = _tool_call_page(
+            session_file,
+            tool_calls,
+            cursor=cursor,
+            limit=limit,
+            mode=mode,
+            snapshot_at=snapshot_at,
+            format=format,
+            query_lower=query_lower,
+            pattern=pattern,
+            max_message_bytes=max_message_bytes,
+            max_response_bytes=max_response_bytes,
+        )
+    else:
+        content_bearing = format in ("full", "text")
+        page = read_page(
+            session_file,
+            cursor=cursor,
+            limit=limit,
+            mode=mode,  # type: ignore[arg-type]
+            snapshot_at=snapshot_at,
+            filter_fn=_filter,
+            max_message_bytes=max_message_bytes,
+            apply_message_cap=(format == "full"),
+            response_byte_budget=(max_response_bytes if content_bearing else None),
+        )
 
-    truncated_count = 0
-    result_matches = []
-    for data, match_cursor in zip(page.messages, page.offsets):
-        m = dict_to_parsed_message(data)
-        if format == "summary":
-            searchable = _extract_searchable_text(m)
-            preview, match_count = _match_window(searchable, query_lower, pattern)
-            entry = {
-                "match_cursor": match_cursor,
-                "type": m.type.value,
-                "tool": m.tool_name if m.tool_name else None,
-                "timestamp": _ts(m),
-                "ago": _ago(m),
-                "preview": preview,
-                "match_count": match_count,
-            }
-            if len(searchable) > len(preview):
-                entry["full_chars"] = len(searchable)
-        elif format == "text":
-            text = _extract_text_blocks(m)
-            text, was_cut, full_chars = _capped_text(text, max_message_bytes)
-            entry = {
-                "match_cursor": match_cursor,
-                "type": m.type.value,
-                "tool": m.tool_name if m.tool_name else None,
-                "timestamp": _ts(m),
-                "ago": _ago(m),
-                "text": text,
-            }
-            if was_cut:
-                entry["text_truncated"] = True
-                entry["full_chars"] = full_chars
-                truncated_count += 1
-        elif format == "compact":
-            entry = {
-                "match_cursor": match_cursor,
-                "type": m.type.value,
-                "timestamp": _ts(m),
-                "session_id": m.session_id,
-                "tool_name": m.tool_name,
-                "tool_id": m.tool_id,
-            }
-        else:  # full
-            if isinstance(m.content.get("content"), dict) and m.content["content"].get("_truncated"):
-                truncated_count += 1
-            entry = {
-                "match_cursor": match_cursor,
-                "type": m.type.value,
-                "timestamp": _ts(m),
-                "session_id": m.session_id,
-                "tool_name": m.tool_name,
-                "tool_id": m.tool_id,
-                "content": m.content,
-            }
-        if m.type == MessageType.ATTACHMENT:
-            entry["attachment_type"] = attachment_type(m.content)
-        result_matches.append(entry)
+        truncated_count = 0
+        result_matches = []
+        for data, match_cursor in zip(page.messages, page.offsets):
+            entry, was_cut = _search_entry(
+                dict_to_parsed_message(data), match_cursor, format,
+                query_lower, pattern, max_message_bytes,
+            )
+            truncated_count += was_cut
+            result_matches.append(entry)
+        page_info = page.page_info.to_dict()
 
-    page_info = page.page_info.to_dict()
     result = {
         "query": query,
         "matches": result_matches,
@@ -2239,12 +2658,17 @@ def _count_search_matches(
     mode: str,
     snapshot_at: Optional[int],
     max_seconds: float,
+    tool_calls=None,
+    group_by: Optional[str] = None,
+    session_id: str = "",
 ) -> dict:
     """count_only scan for search_session: numbers and locators, no content.
 
     Scans from `cursor` toward the window end, counting records that
-    `match_type` accepts, until EOF or the time budget runs out. At least
-    one line is scanned per call, so resuming always makes progress.
+    `match_type` accepts (or, with `tool_calls`, the tool calls it
+    returns), until EOF or the time budget runs out. At least one line is
+    scanned per call, so resuming always makes progress. `group_by` adds
+    capped `groups` counts.
     """
     start = 0 if cursor is None else max(0, int(cursor))
     file_size = session_file.stat().st_size
@@ -2258,6 +2682,7 @@ def _count_search_matches(
     budget = min(max(float(max_seconds), 0.0), MAX_COUNT_SECONDS)
     deadline = time.monotonic() + budget
     by_type: Counter = Counter()
+    groups: Counter = Counter()
     last_end = start
     scanned = 0
     stop_reason = "eof"
@@ -2273,9 +2698,19 @@ def _count_search_matches(
             data = json.loads(line_bytes)
         except json.JSONDecodeError:
             continue
+        if tool_calls is not None:
+            if not isinstance(data, dict):
+                continue
+            for call in tool_calls(data, session_file, line_end, ceiling):
+                by_type[MessageType.TOOL_USE.value] += 1
+                if group_by:
+                    groups[_group_key(call, group_by, session_id)] += 1
+            continue
         mtype = match_type(data)
         if mtype is not None:
             by_type[mtype] += 1
+            if group_by:
+                groups[_group_key(None, group_by, session_id)] += 1
 
     has_more = last_end < ceiling
     if not has_more:
@@ -2299,6 +2734,9 @@ def _count_search_matches(
         "total_matches": total_matches,
         "by_type": dict(sorted(by_type.items())),
     }
+    if group_by:
+        result["group_by"] = group_by
+        result.update(_capped_groups(groups))
     coverage = _search_coverage(page_info)
     result.update(coverage)
     result["page_info"] = page_info
@@ -2402,7 +2840,7 @@ def _walk_sessions(
 
 @mcp.tool()
 def search_sessions(
-    query: str,
+    query: str = "",
     regex: bool = False,
     days: int = 7,
     project_filter: Optional[str] = None,
@@ -2416,6 +2854,10 @@ def search_sessions(
     max_seconds: float = 10.0,
     max_scan_bytes: int = DEFAULT_WALK_SCAN_BYTES,
     max_response_bytes: int = 65536,
+    tool_name: Optional[str | list[str]] = None,
+    tool_input: Optional[str] = None,
+    outcome: Optional[str | list[str]] = None,
+    group_by: Optional[str] = None,
 ) -> dict:
     """Search many sessions in one call, grouped by session (paginated).
 
@@ -2446,9 +2888,21 @@ def search_sessions(
     never rescanned, and each session is read up to its size when the walk
     reached it.
 
+    Tool-call filters (tool_name, tool_input, outcome, or group_by
+    tool_name|outcome) take the same values as in search_session and make
+    each match ONE tool call: the tool_use record (match_cursor) paired
+    with its tool_result (result_cursor), carrying tool_use_id, outcome,
+    duration_s, input_preview, result_preview and, when the harness
+    recorded one, denial_kind (preview and match_count only when a query
+    is given). count_only with group_by=tool_name|outcome|
+    session adds `groups` ({key: count} over this page, at most 50; the
+    rest summed in `groups_other`); ADD them across pages.
+
     Args:
         query: Search string (case-insensitive substring by default).
-        regex: If True, treat query as a Python re pattern (max 512 chars).
+            "" matches every record (or every tool call).
+        regex: If True, treat query and tool_input as Python re patterns
+            (max 512 chars each).
         days: Lookback in days, anchored at the walk's first page (default 7).
             Ignored when `since` or `until` is given.
         project_filter: Substring of the project path (see list_sessions).
@@ -2464,20 +2918,40 @@ def search_sessions(
         max_seconds: Time budget for one call (default 10, clamped to 0-60).
         max_scan_bytes: Raw bytes one call may read (default 256 MiB).
         max_response_bytes: Payload budget for one page (default 64 KB).
+        tool_name: Only tool calls of this tool, or of any in a list.
+        tool_input: Only tool calls whose input matches (see search_session).
+        outcome: Only tool calls with this outcome, or any in a list:
+            ok | error | rejected | interrupted | pending | unknown.
+        group_by: With count_only: "tool_name" | "outcome" | "session".
 
     Raises:
-        ValueError: If the regex is invalid or too long, or the cursor is
-            malformed or belongs to a different search.
+        ValueError: If the regex is invalid or too long, the cursor is
+            malformed or belongs to a different search, or outcome/group_by
+            is invalid.
     """
     new_request_context()
     if regex and len(query) > MAX_SEARCH_REGEX_CHARS:
         raise ValueError(
             f"Regex pattern too long: {len(query)} chars (max {MAX_SEARCH_REGEX_CHARS})"
         )
+    if regex and tool_input is not None and len(tool_input) > MAX_SEARCH_REGEX_CHARS:
+        raise ValueError(
+            f"tool_input pattern too long: {len(tool_input)} chars "
+            f"(max {MAX_SEARCH_REGEX_CHARS})"
+        )
+    if group_by is not None and not count_only:
+        raise ValueError("group_by needs count_only=True")
     match_type, query_lower, pattern = _make_search_matcher(query, regex, message_types)
-    fingerprint = hashlib.sha1(json.dumps(
-        [query, regex, sorted(message_types or []), days, project_filter, cwd, since, until]
-    ).encode("utf-8")).hexdigest()[:12]
+    tool_calls = _make_tool_call_filter(
+        tool_name, tool_input, outcome, regex, group_by, match_type, query, message_types
+    )
+    search_args = [query, regex, sorted(message_types or []), days, project_filter, cwd,
+                   since, until]
+    if tool_calls is not None or group_by is not None:
+        names = [tool_name] if isinstance(tool_name, str) else sorted(tool_name or [])
+        outcomes = [outcome] if isinstance(outcome, str) else sorted(outcome or [])
+        search_args.append([names, tool_input, outcomes, group_by])
+    fingerprint = hashlib.sha1(json.dumps(search_args).encode("utf-8")).hexdigest()[:12]
 
     if cursor:
         state, done = _decode_walk_cursor(cursor)
@@ -2512,9 +2986,12 @@ def search_sessions(
     limit = max(1, int(limit))
     # The cursor grows with the walk; hold back room for it and the envelope.
     reserve = _WALK_ENVELOPE_RESERVE + 6 * in_window + len(query.encode("utf-8"))
+    if group_by:
+        reserve += _GROUPS_RESERVE
     projects = get_claude_projects_dir()
 
     groups: list[dict] = []
+    call_groups: Counter = Counter()
     other = {"sessions": 0, "total_matches": 0}
     by_type: Counter = Counter()
     page_matches = 0
@@ -2563,27 +3040,44 @@ def search_sessions(
                     continue
                 if not isinstance(data, dict):
                     continue
-                mtype = match_type(data)
-                if mtype is None:
-                    continue
+                if tool_calls is not None:
+                    calls = tool_calls(data, path, line_end, ceiling)
+                    if not calls:
+                        continue
+                    mtype = MessageType.TOOL_USE.value
+                else:
+                    mtype = match_type(data)
+                    if mtype is None:
+                        continue
+                    calls = [None]
                 if count_only:
-                    session_counts[mtype] += 1
+                    session_counts[mtype] += len(calls)
+                    if group_by:
+                        for call in calls:
+                            call_groups[_group_key(call, group_by, row["session_id"])] += 1
                     continue
                 m = dict_to_parsed_message(data)
                 preview, match_count = _match_window(
                     _extract_searchable_text(m), query_lower, pattern
                 )
-                entry = {
-                    "match_cursor": line_start,
-                    "type": m.type.value,
-                    "tool": m.tool_name if m.tool_name else None,
-                    "timestamp": _ts(m),
-                    "preview": preview,
-                    "match_count": match_count,
-                }
-                if m.type == MessageType.ATTACHMENT:
-                    entry["attachment_type"] = attachment_type(m.content)
-                cost = len(json.dumps(entry)) + 2
+                entries = []
+                for call in calls:
+                    entry = {
+                        "match_cursor": line_start,
+                        "type": m.type.value,
+                        "tool": m.tool_name if m.tool_name else None,
+                        "timestamp": _ts(m),
+                        "preview": preview,
+                        "match_count": match_count,
+                    }
+                    if m.type == MessageType.ATTACHMENT:
+                        entry["attachment_type"] = attachment_type(m.content)
+                    if call is not None:
+                        if not query:
+                            del entry["preview"], entry["match_count"]
+                        entry.update(_tool_call_fields(call, previews=True))
+                    entries.append(entry)
+                cost = sum(len(json.dumps(e)) + 2 for e in entries)
                 header = None
                 if group is None:
                     header = {
@@ -2602,9 +3096,9 @@ def search_sessions(
                 if header is not None:
                     group = header
                     groups.append(group)
-                group["matches"].append(entry)
+                group["matches"].extend(entries)
                 used += cost
-                page_matches += 1
+                page_matches += len(entries)
                 if page_matches >= limit:
                     stop_reason = "limit"
                     stopped = True
@@ -2666,6 +3160,9 @@ def search_sessions(
         result["sessions"] = groups
         if other["sessions"]:
             result["other"] = other
+        if group_by:
+            result["group_by"] = group_by
+            result.update(_capped_groups(call_groups))
     else:
         n_found = page_matches
         result["sessions"] = groups
