@@ -1,13 +1,13 @@
 # Thread: t261014-c690 (live)
 
-**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T18:21:38Z
+**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T19:38:45Z
 
 ## Judgment (agent-maintained)
 
 task: adopt urds (DONE) + daemon-service 8.0.0 (PR #12, DONE: reconciled in validate) + max-agent drain of issues #5-#10
 phase: wave 1 (#6 #8 #9 #10) + PR #12 + local gate on dev d7b0a1d; wave 2 (B-01M4XS33M05GWR6WN1JFDSB034: #5 #7) + DEVELOPER.md fix + uv.lock on dev 92f27f4; gate 4/4, 481 passed, gate-pass recorded
-next action: owner rules the deploy (non-editable reinstall from main c55e88d + service restart; switches SSE -> streamable-HTTP /mcp, deployed config.json transport 'sse' fails the new settings validation until setup migrates it); open rows: #7 tool-call filters (uid:01M4XSW0486X04WPK0W5F55JRS), first_prompt kind alignment (uid:01M4XSK5X0EQMMS9ZP45HEJB25), daemon-service 8.1.0 pull
-blocker: deploy is an owner ruling (asked)
+next action: drain the open rows: #7 tool-call filters (uid:01M4XSW0486X04WPK0W5F55JRS), first_prompt kind alignment (uid:01M4XSK5X0EQMMS9ZP45HEJB25); pull daemon-service 8.1.0 (/upstream:FETCH_DAEMON then PULL_DAEMON)
+blocker: none
 remaining risk: deploy (non-editable reinstall from main + service restart) is the owner's procedure, only after main is promoted; DEVELOPER.md section 7 still says the install is editable (U3); uv.lock on dev is stale (finding f5865b9fc7f)
 
 ## Units
@@ -19,7 +19,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - [x] U5-drain-wave-2  issues #5 (uid:01M4WEEK68S6KA0SVJRAWAP3PA) and #7 (uid:01M4WEEQ380Z9NRSVQ940CN2K7) [auto] [adopt] size:M <- after U4 -- done 2026-10-14 (dev 92f27f4)
 - [x] U6-promote-main  promote dev -> main after the gate, per promote.md [auto] [adopt] size:S <- after U5 -- done 2026-10-14 (main c55e88d, backup d7ff854, gate 4/4 481 passed at that SHA, far side verified)
 
-- [!] U7-deploy-main  reinstall the service non-editable from main c55e88d and restart it [ruling] [adopt] size:S raised:01M4XTCDJZA9PNF8VXE56X6SDH gate:ruling <- after U6
+- [~] U7-deploy-main  reinstall the service non-editable from main c55e88d and restart it [ruling] [adopt] size:S raised:01M4XTCDJZA9PNF8VXE56X6SDH <- after U6 -- parked 2026-10-14: owner ruled Hold by question (service stays on v0.4.1 until the owner picks a moment; decision closed, issue #13 closed)
 
 ## Commits (hook-maintained -- do not hand-edit)
 - 2026-10-13T22:31:29-07:00 chore/upstream-urds-2.28.0@475155f chore(urds): migrate to URDS-schema v1.1 / urds filesystem-track v2.28.0 [42 files] [occ=245868] [s=c690cb85]
@@ -30,6 +30,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - 2026-10-14T00:00:00-07:00 chore/upstream-daemon-service-8.0.0@ac35637 fix(tests): restore LF endings in files rewritten on Windows [15 files] [occ=620317] [s=c690cb85]
 - 2026-10-14T10:57:41-07:00 dev@b81e6f6 chore(queue): close drain batch B-01M4XQN3CBWCX7DM6998GF6APB (wave 1) [10 files] [occ=408629] [s=3e2a261f]
 - 2026-10-14T11:18:26-07:00 dev@c55e88d chore(queue): close drain batch B-01M4XS33M05GWR6WN1JFDSB034 (wave 2) [8 files] [occ=473331] [s=3e2a261f]
+- 2026-10-14T11:22:12-07:00 dev@128e4f2 chore(queue): record the main promote and raise the deploy [3 files] [occ=488203] [s=3e2a261f]
 
 ## Asks (hook-maintained -- do not hand-edit)
 
@@ -37,3 +38,4 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - 2026-10-14T06:03:55Z asked: Config shape | Env vars [s=c690cb85]
 - 2026-10-14T06:33:52Z asked: Transport [s=c690cb85]
 - 2026-10-14T07:08:21Z asked: Backport | Profile [s=c690cb85]
+- 2026-10-14T19:38:08Z asked: Deploy [s=3e2a261f]
