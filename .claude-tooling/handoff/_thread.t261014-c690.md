@@ -1,12 +1,12 @@
 # Thread: t261014-c690 (live)
 
-**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T17:56:22Z
+**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T18:18:14Z
 
 ## Judgment (agent-maintained)
 
 task: adopt urds (DONE) + daemon-service 8.0.0 (PR #12, DONE: reconciled in validate) + max-agent drain of issues #5-#10
-phase: wave 1 (B-01M4XQN3CBWCX7DM6998GF6APB: #6 #8 #9 #10) + PR #12 + local gate landed on dev d7b0a1d via validate; gate 4/4, 443 passed, gate-pass recorded
-next action: commit stores + push dev/validate; triage agent findings; wave 2 (#5 mid-turn prompts, #7 search_sessions) on the tools.py layout; then promote dev -> main per promote.md
+phase: wave 1 (#6 #8 #9 #10) + PR #12 + local gate on dev d7b0a1d; wave 2 (B-01M4XS33M05GWR6WN1JFDSB034: #5 #7) + DEVELOPER.md fix + uv.lock on dev 92f27f4; gate 4/4, 481 passed, gate-pass recorded
+next action: promote dev -> main per promote.md (gate green at 92f27f4); then owner decides the deploy (reinstall from main switches SSE -> /mcp); 2 new rows: #7 tool-call filters, first_prompt kind alignment
 blocker: none
 remaining risk: deploy (non-editable reinstall from main + service restart) is the owner's procedure, only after main is promoted; DEVELOPER.md section 7 still says the install is editable (U3); uv.lock on dev is stale (finding f5865b9fc7f)
 
@@ -14,9 +14,9 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 
 - [x] U1-adopt-urds  urds 2.28.0 adoption [auto] [gov] size:M verify:validate_urds.py expect:16/0/0 -- done 2026-10-14 (PR #11 -> 8800293)
 - [x] U2-adopt-daemon  daemon-service 8.0.0 brownfield adoption, PR #12 [external] [adopt] size:L -- done 2026-10-14 (reconciled into validate f8d102b, on dev d7b0a1d; owner ruled the validate path 2026-10-14) <- after U1
-- [ ] U3-fix-deploy-doc  correct DEVELOPER.md 'deployed service runs the repo source' to the non-editable deploy rule [auto] [adopt] size:S verify:contains:DEVELOPER.md:The install is editable expect:nonzero <- after U2
+- [x] U3-fix-deploy-doc  correct DEVELOPER.md 'deployed service runs the repo source' to the non-editable deploy rule [auto] [adopt] size:S verify:contains:DEVELOPER.md:The install is editable expect:nonzero <- after U2 -- done 2026-10-14 (release/B-01M4XS33M05GWR6WN1JFDSB034, dev 92f27f4)
 - [x] U4-drain-wave-1  issues #6 #8 #9 #10 via batch B-01M4XQN3CBWCX7DM6998GF6APB [auto] [adopt] size:L -- done 2026-10-14 (dev d7b0a1d)
-- [ ] U5-drain-wave-2  issues #5 (uid:01M4WEEK68S6KA0SVJRAWAP3PA) and #7 (uid:01M4WEEQ380Z9NRSVQ940CN2K7) [auto] [adopt] size:M <- after U4
+- [x] U5-drain-wave-2  issues #5 (uid:01M4WEEK68S6KA0SVJRAWAP3PA) and #7 (uid:01M4WEEQ380Z9NRSVQ940CN2K7) [auto] [adopt] size:M <- after U4 -- done 2026-10-14 (dev 92f27f4)
 - [ ] U6-promote-main  promote dev -> main after the gate, per promote.md [auto] [adopt] size:S <- after U5
 
 ## Commits (hook-maintained -- do not hand-edit)
@@ -26,6 +26,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - 2026-10-13T23:04:40-07:00 chore/upstream-daemon-service-8.0.0@3ab4b42 wip(daemon-service): migration log + owner rulings [2 files] [occ=433992] [s=c690cb85]
 - 2026-10-13T23:58:54-07:00 chore/upstream-daemon-service-8.0.0@1583255 wip(daemon-service): rewire legacy modules onto the 8.0.0 snippets [54 files] [occ=613022] [s=c690cb85]
 - 2026-10-14T00:00:00-07:00 chore/upstream-daemon-service-8.0.0@ac35637 fix(tests): restore LF endings in files rewritten on Windows [15 files] [occ=620317] [s=c690cb85]
+- 2026-10-14T10:57:41-07:00 dev@b81e6f6 chore(queue): close drain batch B-01M4XQN3CBWCX7DM6998GF6APB (wave 1) [10 files] [occ=408629] [s=3e2a261f]
 
 ## Asks (hook-maintained -- do not hand-edit)
 
