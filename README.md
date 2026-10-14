@@ -1,3 +1,4 @@
+<!-- [ADOPTER:OWN id=01M4WDZZW2E8YW2F40NEHQKS6A anchored_to=01KR6NJHC2PMN2QZM4T6BN9VB9] -->
 # Claude JSONL MCP Server
 
 MCP server for querying Claude Code JSONL session files with session liveness detection.
@@ -223,6 +224,22 @@ pytest --cov=claude_jsonl_mcp
 uv pip install -e '.[dev,otel]'
 ```
 
+## Documentation
+
+- **[Full documentation index](docs/index.md)**
+- [Architecture decision records](docs/adr/README.md)
+- [Pagination](docs/pagination.md)
+- [Developer re-entry brief](DEVELOPER.md)
+- [Changelog](CHANGELOG.md)
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Pending work is tracked in [BACKLOG.md](BACKLOG.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting.
+
 ## License
 
-MIT
+claude-jsonl-mcp is distributed under the MIT License. See [LICENSE](LICENSE).

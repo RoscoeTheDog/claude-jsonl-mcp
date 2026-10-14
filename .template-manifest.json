@@ -1,0 +1,1202 @@
+{
+  "schema_version": "1.4",
+  "spec_version": "1.4",
+  "manifest_id": "01M4WDZZW5V0RS304H8G6P8X5A",
+  "sync": {
+    "surface_posture": "block"
+  },
+  "global_history": [
+    {
+      "timestamp": "2026-10-14T05:30:17Z",
+      "type": "manifest_id_assigned",
+      "manifest_id": "01M4WDZZW5V0RS304H8G6P8X5A"
+    },
+    {
+      "timestamp": "2026-10-14T05:30:17Z",
+      "type": "init_brownfield",
+      "recipe": "_meta/registration-spec/recipes/init-brownfield.md@v1.0",
+      "components": [
+        "urds"
+      ],
+      "status": "applied",
+      "snapshot_ref": "main",
+      "snapshot_commit": "00943e0a03c42078b5bb5c26bd924864ef0a3f45"
+    }
+  ],
+  "components": {
+    "urds": {
+      "metadata_url": "https://raw.githubusercontent.com/RoscoeTheDog/claude-code-tooling/main/components/urds/.template-meta.json",
+      "versions": {
+        "filesystem": "2.28.0",
+        "docs": "2.0.0"
+      },
+      "urds_schema": "1.1",
+      "pinned": {},
+      "aliases": [],
+      "adapters": [
+        "python"
+      ],
+      "framework": null,
+      "features": {
+        "codeowners": false,
+        "is_fork": false,
+        "upstream_url": null,
+        "brownfield_migrated": true
+      },
+      "backport": {
+        "enabled": true,
+        "preferred_output_mode": "auto",
+        "upstream_clone_path": null,
+        "always_review_diff": true,
+        "always_check_pending_prs": true,
+        "deny_patterns": [],
+        "hooks": {
+          "session_start_reminder": false,
+          "session_start_threshold_files": 3,
+          "session_start_threshold_days": 7,
+          "post_commit_backlog_append": true
+        }
+      },
+      "history": [],
+      "adopted_at": {
+        "timestamp": "2026-10-14T05:30:17Z",
+        "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+        "upstream_uuid_at_adoption": null,
+        "spec_version": "1.4",
+        "provenance": "reconstructed"
+      },
+      "last_synced": {
+        "timestamp": "2026-10-14T05:30:17Z",
+        "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+        "applied_lifecycle_events": []
+      },
+      "customized_files": [
+        "README.md",
+        "BACKLOG.md",
+        ".gitignore"
+      ],
+      "adopted_files": {
+        ".claude-tooling/upstream-backport/urds.md": {
+          "canonical_source": "components/urds/filesystem/templates/snippets/UPSTREAM_BACKPORT.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC3N0NFQTP6X5VCD7KC",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/snippets/UPSTREAM_BACKPORT.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        ".claude-tooling/upstream-fetch/urds.md": {
+          "canonical_source": "components/urds/filesystem/templates/snippets/UPSTREAM_FETCH.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC477PQHAE5RGN8YQ5D",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/snippets/UPSTREAM_FETCH.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        ".editorconfig": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/.editorconfig",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC4VBZ0SC61EVKH8HYT",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/.editorconfig",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        ".gitignore": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/.gitignore",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC58CA2VAM9S8RET56G",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/.gitignore",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": null
+            }
+          ]
+        },
+        "BACKLOG.md": {
+          "canonical_source": "components/urds/docs/templates/BACKLOG.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHDKXAA2G3WTGG9HRGDX",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/docs/templates/BACKLOG.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "BACKLOG_ARCHIVE.md": {
+          "canonical_source": "components/urds/docs/templates/BACKLOG_ARCHIVE.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHDMQ021EPDBX6X5KQMA",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/docs/templates/BACKLOG_ARCHIVE.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "CHANGELOG.md": {
+          "canonical_source": "components/urds/docs/templates/CHANGELOG.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHDMN0TJFE24Z9JDZTTE",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/docs/templates/CHANGELOG.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "CLAUDE.md": {
+          "canonical_source": "components/urds/filesystem/templates/docs/CLAUDE.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHBPK689WYRBA3657Y80",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/docs/CLAUDE.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "CONTRIBUTING.md": {
+          "canonical_source": "components/urds/docs/templates/CONTRIBUTING.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHDN8F6A6EK9V4JZDBYF",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/docs/templates/CONTRIBUTING.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "DEVELOPER.md": {
+          "canonical_source": "components/urds/filesystem/templates/docs/DEVELOPER.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC0CYR4EVGYYTZ63B5K",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/docs/DEVELOPER.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "LICENSE": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/LICENSE",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC6PXXWXZDX5YD5F2BC",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/LICENSE",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "README.md": {
+          "canonical_source": "components/urds/filesystem/templates/docs/README.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC2PMN2QZM4T6BN9VB9",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/docs/README.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "SECURITY.md": {
+          "canonical_source": "components/urds/docs/templates/SECURITY.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHDP7R5CH14GVDBGM18F",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/docs/templates/SECURITY.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/architecture/components.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/components.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC8DVCAWDN8NZW3KPWH",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/components.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/architecture/data-flow.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/data-flow.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC905Q4W3KTMR14A9CM",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/data-flow.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/architecture/diagrams/.gitkeep": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/diagrams/.gitkeep",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCQT5F1EK1VP4TM6RHX",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/diagrams/.gitkeep",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/architecture/overview.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/overview.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC9A338VNZ300GQWW5Z",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/architecture/overview.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/configuration/environment.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/environment.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCA9AF9NZY3VSNNFGG7",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/environment.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/configuration/examples.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/examples.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCA3MT63CX2BF3FD3Y5",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/examples.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/configuration/options.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/options.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCBECCGDNZ6JE6RF201",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/options.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/configuration/overview.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/overview.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCC8H4G38TR6H5E5QWY",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/configuration/overview.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/decisions/0000-adr-template.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/decisions/0000-adr-template.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCCZJPEKE2YE8NVY87N",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/decisions/0000-adr-template.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/development/building.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/building.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCD3T8NSNP42TTW9MG8",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/building.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/development/debugging.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/debugging.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCEN6CNHATMV9APJE20",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/debugging.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/development/setup.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/setup.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCFA9E2CXE9ZJNZV9PB",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/setup.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/development/testing.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/testing.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCF66F5X97HYMF8V4QB",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/development/testing.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/getting-started/installation.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/installation.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCGM9EACM9EN0A75KVA",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/installation.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/getting-started/prerequisites.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/prerequisites.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCHRGCBEH4C3VW0ASVF",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/prerequisites.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/getting-started/quickstart.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/quickstart.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCHCR59QF9XJ7REABF0",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/quickstart.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/getting-started/troubleshooting.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/troubleshooting.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCJFTGAVV9BKC16076K",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/getting-started/troubleshooting.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/guides/advanced-usage.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/guides/advanced-usage.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCJS0S65YH9Z3ZHXHXW",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/guides/advanced-usage.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/guides/basic-usage.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/guides/basic-usage.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCKF4MBHFNWQKHEXQZ8",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/guides/basic-usage.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/guides/best-practices.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/guides/best-practices.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCMNS998BNE1X305SMY",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/guides/best-practices.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/index.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/index.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC6CKD4JRYMNZ6GZRBS",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/index.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/reference/cli.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/reference/cli.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCN9VZJKH5BJTA1NP63",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/reference/cli.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/reference/faq.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/reference/faq.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCN5CJBJTTYT3E00HVQ",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/reference/faq.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "docs/reference/glossary.md": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/docs/reference/glossary.md",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHCPNYMDYD59QY60RA4J",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/docs/reference/glossary.md",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/bump_version.sh": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/scripts/bump_version.sh",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC7RD30QMFP4WGWBWSK",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/scripts/bump_version.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/generate_changelog.sh": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/scripts/generate_changelog.sh",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHC8CWN3XQPC7NMRJNSE",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/scripts/generate_changelog.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/validate_urds.py": {
+          "canonical_source": "components/urds/filesystem/templates/skeleton/universal-core/scripts/validate_urds.py",
+          "discovered_via": "urds",
+          "upstream_uuid": "01KR6NJHDTSA7BZV8WMNGBRAHR",
+          "adopted_at": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T05:30:17Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T05:30:17Z",
+              "type": "adopted",
+              "from_path": "components/urds/filesystem/templates/skeleton/universal-core/scripts/validate_urds.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "urds",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
