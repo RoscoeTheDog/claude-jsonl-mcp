@@ -28,10 +28,10 @@ Body structure per entry: `## Context` / `## Current state` / `## Proposed appro
 ---
 id: BL-001
 title: Migrate scripts to the daemon-service installer package split (PULL template v2.12.0)
-status: pending
+status: completed
 priority: medium
 created: 2026-08-31
-updated: 2026-08-31
+updated: 2026-10-14
 blocked_by: none
 related: [scripts/installer.py, scripts/build_installer.py, scripts/setup.bat, scripts/setup.sh]
 owner: unassigned
@@ -61,6 +61,13 @@ in `domain.py`), `setup.bat`, `setup.sh`, `build_installer.py`,
 dual version banner, `--version`, EOF-safe pauses — all present upstream
 at v2.12.0). This also retires the flat-installer anti-pattern rows the
 upstream CLAUDE.md now carries.
+
+## Outcome
+
+Done by the daemon-service 8.0.0 adoption (2026-10-14): the `scripts/installer/`
+package is planted from canon (local v1.1.0 behaviours -- menu loop, dual version
+banner, `--version`, EOF-safe pauses -- are all present there), the flat
+`scripts/installer.py` is removed, and `setup.bat` / `setup.sh` invoke `-m installer`.
 
 ---
 

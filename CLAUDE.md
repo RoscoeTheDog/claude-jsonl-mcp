@@ -50,7 +50,7 @@ claude-jsonl-mcp/
 │   ├── bump_version.sh          # Bump VERSION + primary manifest lockstep
 │   ├── generate_changelog.sh    # Auto-CHANGELOG at git tag
 │   ├── validate_urds.py         # URDS compliance check
-│   └── installer.py, uninstaller.py, build_installer.py, ...   # Windows service installer family
+│   └── installer/, uninstaller.py, build_installer.py, ...     # daemon-service installer family
 ├── src/claude_jsonl_mcp/        # FastMCP server, session reader, daemon, CLI
 └── tests/                       # pytest suite
 ```
@@ -206,7 +206,7 @@ whether or not it appears in `customized_files`.
 
 ## Sync Protocol Pointer
 
-Upstream sync: see `.claude-tooling/upstream-fetch/` — one pointer per adopted upstream component. Currently adopted: `urds`.
+Upstream sync: see `.claude-tooling/upstream-fetch/` — one pointer per adopted upstream component. Currently adopted: `urds`, `daemon-service`.
 
 ---
 
@@ -217,6 +217,8 @@ Upstream sync: see `.claude-tooling/upstream-fetch/` — one pointer per adopted
 | Deviation | Why (decided by, when) | Do not |
 |---|---|---|
 | `pyproject.toml` has no static `version =`; hatch reads `src/claude_jsonl_mcp/__version__.py` (so URDS Q5 reports "not compared") | the static field drifted to 0.3.0 while the package was 0.4.0 and produced mislabeled dists -- owner, v0.4.1 (commit 5a58ed2, comment in `pyproject.toml`) | re-add a static `version =`; let a version bumper write one |
+| Domain config keeps two top-level keys, `server` and `otel` (template: one app key); `otel` lives on `app_settings.AppSettings` | existing config.json files keep their shape -- owner ruling, 2026-10-14 (daemon-service 8.0.0 adoption) | nest them under one key without a config.json migration |
+| Top-level `quick-install` and `uninstall` CLI commands kept (template exposes service verbs only under `bootstrap`) | pre-8.0.0 CLI surface for existing users -- adoption default, 2026-10-14; not owner-ruled, revisit freely | treat as template-mandated |
 
 ---
 

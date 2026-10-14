@@ -21,6 +21,17 @@
       "status": "applied",
       "snapshot_ref": "main",
       "snapshot_commit": "00943e0a03c42078b5bb5c26bd924864ef0a3f45"
+    },
+    {
+      "timestamp": "2026-10-14T07:09:06Z",
+      "type": "init_brownfield",
+      "recipe": "components/templates/daemon-service/resources/helpers/migrate-brownfield.md",
+      "components": [
+        "daemon-service"
+      ],
+      "status": "applied",
+      "snapshot_ref": "main",
+      "snapshot_commit": "c034066b61c39fa371f33d10dbdd2c887d9b9b3c"
     }
   ],
   "components": {
@@ -1195,6 +1206,2093 @@
               "match_basis": "file_marker"
             }
           ]
+        }
+      }
+    },
+    "daemon-service": {
+      "metadata_url": "https://raw.githubusercontent.com/RoscoeTheDog/claude-code-tooling/main/components/templates/daemon-service/.template-meta.json",
+      "versions": {
+        "template": "8.0.0"
+      },
+      "language": "python",
+      "pinned": {},
+      "aliases": [],
+      "backport": {
+        "enabled": true,
+        "preferred_output_mode": "auto",
+        "upstream_clone_path": null,
+        "always_review_diff": true,
+        "always_check_pending_prs": true,
+        "deny_patterns": []
+      },
+      "history": [],
+      "adopted_at": {
+        "timestamp": "2026-10-14T07:09:06Z",
+        "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+        "upstream_uuid_at_adoption": null,
+        "spec_version": "1.4",
+        "provenance": "reconstructed"
+      },
+      "last_synced": {
+        "timestamp": "2026-10-14T07:09:06Z",
+        "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+        "applied_lifecycle_events": []
+      },
+      "customized_files": [],
+      "adopted_files": {
+        "conftest.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/conftest.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01M4Q5S4WR7ZDGKQGKVG6DEEF3",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/conftest.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/bootstrap_uv.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/bootstrap_uv.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EDBHRPNDXPSV7CNAK90",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/bootstrap_uv.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/build_installer.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/build_installer.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EDQWW5JNHAWGJG2HXCM",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/build_installer.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/configure_claude_code.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/configure_claude_code.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EE2HQAM9PFWQR15HY2S",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/configure_claude_code.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/__init__.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/__init__.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EXX50R3XZH4VMMP5HME",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/__init__.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/__main__.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/__main__.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EXZVTAFG71VVQ3PBJ7Y",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/__main__.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/_core.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_core.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EWT6MTNN0B0JNDRKR9Q",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_core.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/_log_viewer.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_log_viewer.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EWWAXM1FGDBZ5PF9379",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_log_viewer.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/_service_tools.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_service_tools.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EX7DH34K5WJ7Q7MCHMT",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_service_tools.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/_steps.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_steps.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EXKYG0BZZZXZ8NTRAS7",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/_steps.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/installer/domain.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/installer/domain.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EWBA0M47P1Z6PSGXKSG",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/installer/domain.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/port_discovery.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/port_discovery.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EEC8TMX6AYS10SP0VPX",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/port_discovery.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/pre-commit-lint.sh": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/pre-commit-lint.sh",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EEE0VMZ7W4JC91ENYNA",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/pre-commit-lint.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/run_coverage.sh": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/run_coverage.sh",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EEGTXH4AGZ8RDVKQ4Q1",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/run_coverage.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/service_tree.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/service_tree.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01M4S7XSN1ENRSTNBNDJTQ61DH",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/service_tree.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/setup.bat": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/shared/scripts/setup.bat",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01M2P022ABMWG8V1Q9CT8A4QQW",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/shared/scripts/setup.bat",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/setup.sh": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/shared/scripts/setup.sh",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01M2P022ABQP88845BCN30A1Q9",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/shared/scripts/setup.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/test_server.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/test_server.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EEX5EE3P92HSN4YNZZ2",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/test_server.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "scripts/uninstaller.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/scripts/uninstaller.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EFB22XE5A3EQ2335SPC",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/scripts/uninstaller.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/__main__.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/__main__.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EJ874TX7HTY5WW5CVKP",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/__main__.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/config/common/settings.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/shared/config/common/settings.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EFRX9M8NZAX7QDAQDT0",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/shared/config/common/settings.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/config/config_init.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/config/config_init.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EG3YR6BRTEB4KY18QHQ",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/config/config_init.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/config/config_watcher.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/config/config_watcher.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EGD5KKHMG7FJZVW6FHY",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/config/config_watcher.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/config/settings.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/config/settings.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EGQZBP9CX2CMYCVRR0H",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/config/settings.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/cli/__init__.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/__init__.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EW1BPY2RMP5SRFQ74QA",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/__init__.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/cli/_helpers.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/_helpers.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EVZ2Z0Q8REFNMHSVKH2",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/_helpers.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/cli/bootstrap.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/bootstrap.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EVJ6PCFFT337S6W3TYS",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/bootstrap.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/cli/log_tools.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/log_tools.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EVXRNN5C698ZSZ9YB2A",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/cli/log_tools.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/manifest_io.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/manifest_io.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EH4MABYGAG9AC4W363J",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/manifest_io.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/paths.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/paths.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EHM7HS1S8TMRCYJRQQX",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/paths.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/server_entry.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/server_entry.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EHPRE267ZHFV3G0JKPA",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/server_entry.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/infrastructure/version_file.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/version_file.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EJ61CPQW4BX1N2SVQG9",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/infrastructure/version_file.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/install/installer.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/install/installer.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EJNYDNW56TZ50TPGN70",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/install/installer.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/install/quick_install.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/install/quick_install.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EK0MVW2Z8TJPERX09N5",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/install/quick_install.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/install/service_installer.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/install/service_installer.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EK2K0KPQZZTZ36960Y2",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/install/service_installer.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/io/background_tasks.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/io/background_tasks.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EKG7JK1VAJ4582EFE8P",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/io/background_tasks.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/io/common/file_io.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/io/common/file_io.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ETVHC9EVNTDZRJW5DQ6",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/io/common/file_io.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/io/common/lock_manager.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/io/common/lock_manager.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EV68S3TFBXSH69SBDQJ",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/io/common/lock_manager.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/io/common/recycle_bin.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/io/common/recycle_bin.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EVGCZJDD335RFM8B6ZT",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/io/common/recycle_bin.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/io/shell_provider.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/io/shell_provider.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EKJYBY4V775RJ33EKRM",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/io/shell_provider.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/io/worker_pool.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/io/worker_pool.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EM3KZXNXM9GV3PJQK3K",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/io/worker_pool.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/bootstrap_daemon.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/bootstrap_daemon.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EMNC9EWSZMKJBHDNFZB",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/bootstrap_daemon.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/dispatcher.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/dispatcher.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EN791TW54SAD5WE09FC",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/dispatcher.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/graceful_shutdown.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/graceful_shutdown.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ENM1CBVJBD6MTVZVN4C",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/graceful_shutdown.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/launchd.plist": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/launchd.plist",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ENNCBJYGVTP2VYVBDCQ",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/launchd.plist",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/launchd_installer.sh": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/launchd_installer.sh",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ENQVKQFED0DXM7GT421",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/launchd_installer.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/platform_detector.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/platform_detector.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ENRAWBKMF4PGVTZ1KZS",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/platform_detector.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/service_config_generator.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/service_config_generator.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ENT44CRGGHPVNVHMSNG",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/service_config_generator.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/service_utils.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/service_utils.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EPAWMWSY11HD3BFRGPY",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/service_utils.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/session_detector.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/session_detector.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EPCCFSB9E6HQMDE83RY",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/session_detector.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/systemd.service": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/systemd.service",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EPCMDMSMDDKZCMJEYCV",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/systemd.service",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/systemd_installer.sh": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/systemd_installer.sh",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EPEKGGPTPS85SBJTYXS",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/systemd_installer.sh",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/windows_service.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/windows_service.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EPXW6G89W6AFB6NMDR3",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/windows_service.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/lifecycle/windows_session_detector.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/windows_session_detector.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EQ0CXRXJJF1NB76VD7Q",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/lifecycle/windows_session_detector.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/mcp/activate_project.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/mcp/activate_project.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EQ18ADNXEB2PCCKQ9G1",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/mcp/activate_project.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/mcp/server.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/mcp/server.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EQEKRSXKS79RH70YH6D",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/mcp/server.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/mcp/server_fastapi.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/mcp/server_fastapi.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EQTF3G1H28BMND4VH44",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/mcp/server_fastapi.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/mcp/tool_call_middleware.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/mcp/tool_call_middleware.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EQ30M7GG2DPXKJ4F69G",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/mcp/tool_call_middleware.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/middleware/validation_middleware.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/middleware/validation_middleware.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6EQWNY386VFQ5XNC01XS",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/middleware/validation_middleware.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/observability/client_logger.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/observability/client_logger.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ERHK5EEG6PRS9SJPRVR",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/observability/client_logger.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/observability/health.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/observability/health.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ERVB3DT5RJHR8MX2KKC",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/observability/health.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/observability/log_redaction.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/observability/log_redaction.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01M3MCQNXA27M9DER7GADQ7NRH",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/observability/log_redaction.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/observability/logging_setup.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/observability/logging_setup.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ES5MDF33R978223ANRN",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/observability/logging_setup.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/observability/tool_call_logger.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/observability/tool_call_logger.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ER7TJDQT919YNJAHCWQ",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/observability/tool_call_logger.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/resilience/base.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/resilience/base.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ESH1QE1SZH8CAYG3V67",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/resilience/base.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/resilience/endpoint_rotator.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/resilience/endpoint_rotator.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ESKJQZVNAB5J17NMX55",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/resilience/endpoint_rotator.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/resilience/health_probe.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/resilience/health_probe.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ESN477SQ1B2X7K609GE",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/resilience/health_probe.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/resilience/manager.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/resilience/manager.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ESP0C3PTMVVQQNGJ322",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/resilience/manager.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/resilience/service_registry.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/resilience/service_registry.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ESR6SW54DDCP3W50TP1",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/resilience/service_registry.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/security/common/content_scanner.py": {
+          "canonical_source": "components/runtime/resources/claude-runtime/scripts/content_scanner.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ET69V8X7GCF4JNMT0VC",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/runtime/resources/claude-runtime/scripts/content_scanner.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/security/common/path_validator.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/security/common/path_validator.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ETGTZT53X1FJ22Z6DE4",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/security/common/path_validator.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/security/process_guard.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/security/process_guard.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KR6N6ET4P2MF5QB1YQT3BFCJ",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/security/process_guard.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        "src/claude_jsonl_mcp/template_values.py": {
+          "canonical_source": "components/templates/daemon-service/resources/snippets/python/server/template_values.py",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01M2VSWA5A261ASPCVPNW9S6X5",
+          "adopted_at": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "upstream_uuid_at_adoption": null,
+            "spec_version": "1.4",
+            "provenance": "reconstructed"
+          },
+          "last_synced": {
+            "timestamp": "2026-10-14T07:09:06Z",
+            "upstream_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+            "applied_lifecycle_events": []
+          },
+          "history": [
+            {
+              "timestamp": "2026-10-14T07:09:06Z",
+              "type": "adopted",
+              "from_path": "components/templates/daemon-service/resources/snippets/python/server/template_values.py",
+              "from_commit": "fab68bbf45bc01fa74b01c3d63d7415e78e2e897",
+              "via_component": "daemon-service",
+              "provenance": "reconstructed",
+              "match_basis": "file_marker"
+            }
+          ]
+        },
+        ".claude-tooling/upstream-fetch/daemon-service.md": {
+          "canonical_source": "components/templates/daemon-service/resources/sync-pointers/UPSTREAM_FETCH.md",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KX24S8G79WJ9FQWFAQARGJ91"
+        },
+        ".claude-tooling/upstream-backport/daemon-service.md": {
+          "canonical_source": "components/templates/daemon-service/resources/sync-pointers/UPSTREAM_BACKPORT.md",
+          "discovered_via": "daemon-service",
+          "upstream_uuid": "01KX24S8G692WG4CEMXAZTXNEH"
         }
       }
     }
