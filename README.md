@@ -190,8 +190,9 @@ The server runs as a Windows service and serves MCP over streamable-HTTP at `htt
 
 ### Available Tools
 
-- `list_sessions`: List all available session files
-- `search_session`: Search messages by content, type, or timestamp
+- `list_sessions`: List session files, filterable by repo, date range and first prompt
+- `search_session`: Search messages by content, type, or timestamp; reports scan coverage and can count only
+- `session_timeline`: A session's compactions, clears and resumes
 - `get_session_summary`: Get high-level session summary
 - `get_user_prompts`: Get all user prompts from a session
 - `get_session_status`: Get real-time session liveness status
