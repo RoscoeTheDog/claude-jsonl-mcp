@@ -32,7 +32,7 @@ from .config import Settings
 from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
 from dataclasses import asdict
 
-from .pagination import FileState, _iter_lines_with_offsets, read_page
+from .pagination import FileState, PageInfo, _iter_lines_with_offsets, read_page
 from .paths import get_claude_projects_dir
 from .session_reader import (
     MessageType,
@@ -1919,6 +1919,8 @@ def search_session(
     snapshot_at: Optional[int] = None,
     max_message_bytes: Optional[int] = 65536,
     max_response_bytes: int = 65536,
+    count_only: bool = False,
+    max_seconds: float = 10.0,
 ) -> dict:
     """Search message content within a session (paginated). Formats:
     summary (preview CENTERED ON THE MATCH + match_count) | text (full
@@ -1928,6 +1930,21 @@ def search_session(
     Pagination contract identical to query_session: opaque byte-offset
     cursor, snapshot/live modes, page_info envelope (stop_reason says why
     a page ended).
+
+    Every page reports coverage: `scanned_bytes` (the file offset the scan
+    reached), `total_bytes` (the end of the searched window: the snapshot
+    ceiling, or the file size in live mode) and `complete` (the scan
+    reached the end). An empty page carries a `note`: "no matches" only
+    when the whole window was scanned; otherwise it names the scanned part
+    and the cursor to resume from. A page that stopped early is NOT an
+    answer about the rest of the file.
+
+    count_only=True returns NO content: {total_matches, by_type,
+    scanned_bytes, total_bytes, complete, page_info}. total_matches counts
+    matching records; by_type keys are the message types the content
+    formats report. The scan runs until EOF or `max_seconds`
+    (stop_reason="time_budget"); resume with cursor=page_info.next_cursor
+    and snapshot_at=page_info.snapshot_at, then ADD the counts across calls.
 
     Each returned match carries `match_cursor` -- the byte offset where
     that record lives in the file. Use it with query_session(cursor=...,
@@ -1950,10 +1967,14 @@ def search_session(
             disables (single-record drill-down escape hatch).
         max_response_bytes: Total-page payload budget for content-bearing
             formats (text/full); see query_session. Default 64 KB.
+        count_only: If True, count matches instead of returning them
+            (format, limit and the byte caps do not apply).
+        max_seconds: Time budget for one count_only call (default 10,
+            clamped to 0-60). Ignored for content pages.
 
     Returns:
-        Dict with `matches` array and `page_info` envelope; a `hint` key
-        appears only when content was truncated.
+        Dict with `matches` array, `page_info` envelope and the coverage
+        fields; a `hint` key appears only when content was truncated.
 
     Raises:
         ValueError: If session not found, regex invalid, or mode/format invalid.
@@ -1983,14 +2004,32 @@ def search_session(
     # Filter combines type predicate AND content match. read_page treats
     # non-matches as "advance cursor, don't yield" -- giving us a search
     # that paginates over MATCHES while linearly scanning the file.
-    def _filter(data: dict) -> bool:
+    # _match_type is the one definition of a match: content pages and
+    # count_only must agree on it. Returns the message type, or None.
+    def _match_type(data: dict) -> Optional[str]:
         msg = dict_to_parsed_message(data)
         if not _record_matches_types(data, msg, type_values):
-            return False
+            return None
         text = _extract_searchable_text(msg)
         if pattern is not None:
-            return bool(pattern.search(text))
-        return query_lower in text.lower()
+            hit = bool(pattern.search(text))
+        else:
+            hit = query_lower in text.lower()
+        return msg.type.value if hit else None
+
+    def _filter(data: dict) -> bool:
+        return _match_type(data) is not None
+
+    if count_only:
+        return _count_search_matches(
+            session_file,
+            query,
+            _match_type,
+            cursor=cursor,
+            mode=mode,
+            snapshot_at=snapshot_at,
+            max_seconds=max_seconds,
+        )
 
     content_bearing = format in ("full", "text")
     page = read_page(
@@ -2063,14 +2102,151 @@ def search_session(
             entry["attachment_type"] = attachment_type(m.content)
         result_matches.append(entry)
 
+    page_info = page.page_info.to_dict()
     result = {
         "query": query,
         "matches": result_matches,
-        "page_info": page.page_info.to_dict(),
+        "page_info": page_info,
     }
+    coverage = _search_coverage(page_info)
+    result.update(coverage)
+    note = _coverage_note(len(result_matches), page_info, coverage)
+    if note:
+        result["note"] = note
     hint = _content_hint(format, truncated_count)
     if hint:
         result["hint"] = hint
+    return result
+
+
+# Hard ceiling on one count_only call, whatever max_seconds asks for.
+MAX_COUNT_SECONDS = 60.0
+
+
+def _search_coverage(page_info: dict) -> dict:
+    """Coverage fields for a search page: how much of the window was read.
+
+    scanned_bytes = the file offset the scan reached (cursor_end);
+    total_bytes = the end of the searched window (snapshot ceiling, or the
+    file size in live mode); complete = the scan reached that end.
+    """
+    complete = not page_info["has_more"]
+    file_size = page_info["file_state"]["size_bytes"]
+    if page_info["snapshot_at"] is not None:
+        total = min(page_info["snapshot_at"], file_size)
+    elif complete:
+        # Live mode: the ceiling was the size when the scan began.
+        total = page_info["cursor_end"]
+    else:
+        total = file_size
+    scanned = min(page_info["cursor_end"], total)
+    if complete:
+        scanned = total
+    return {"scanned_bytes": scanned, "total_bytes": total, "complete": complete}
+
+
+def _coverage_note(
+    n_matches: int, page_info: dict, coverage: dict, counting: bool = False
+) -> Optional[str]:
+    """State what an empty page (or a partial count) does and does not cover."""
+    if coverage["complete"]:
+        if n_matches:
+            return None
+        if page_info["cursor_start"] == 0:
+            return "no matches"
+        return f"no matches from cursor {page_info['cursor_start']} to the end"
+    scanned_part = (
+        f"bytes {page_info['cursor_start']}-{coverage['scanned_bytes']} "
+        f"of {coverage['total_bytes']}"
+    )
+    if n_matches:
+        if not counting:
+            return None
+        return (
+            f"partial: {scanned_part} scanned; resume with "
+            f"cursor={page_info['next_cursor']} and add the counts"
+        )
+    return (
+        f"no matches in the scanned part ({scanned_part}); resume with "
+        f"cursor={page_info['next_cursor']}"
+    )
+
+
+def _count_search_matches(
+    session_file: Path,
+    query: str,
+    match_type,
+    *,
+    cursor: Optional[int],
+    mode: str,
+    snapshot_at: Optional[int],
+    max_seconds: float,
+) -> dict:
+    """count_only scan for search_session: numbers and locators, no content.
+
+    Scans from `cursor` toward the window end, counting records that
+    `match_type` accepts, until EOF or the time budget runs out. At least
+    one line is scanned per call, so resuming always makes progress.
+    """
+    start = 0 if cursor is None else max(0, int(cursor))
+    file_size = session_file.stat().st_size
+    if mode == "snapshot":
+        echoed = snapshot_at if snapshot_at is not None else file_size
+        ceiling = min(echoed, file_size)
+    else:
+        echoed = None
+        ceiling = file_size
+
+    budget = min(max(float(max_seconds), 0.0), MAX_COUNT_SECONDS)
+    deadline = time.monotonic() + budget
+    by_type: Counter = Counter()
+    last_end = start
+    scanned = 0
+    stop_reason = "eof"
+    for line_start, line_end, line_bytes in _iter_lines_with_offsets(
+        session_file, start, ceiling
+    ):
+        if scanned and time.monotonic() >= deadline:
+            stop_reason = "time_budget"
+            break
+        last_end = line_end
+        scanned += len(line_bytes)
+        try:
+            data = json.loads(line_bytes)
+        except json.JSONDecodeError:
+            continue
+        mtype = match_type(data)
+        if mtype is not None:
+            by_type[mtype] += 1
+
+    has_more = last_end < ceiling
+    if not has_more:
+        stop_reason = "eof"
+    page_info = PageInfo(
+        cursor_start=start,
+        cursor_end=last_end,
+        next_cursor=last_end if has_more else None,
+        has_more=has_more,
+        mode=mode,  # type: ignore[arg-type]
+        snapshot_at=echoed,
+        page_bytes=scanned,
+        page_messages=0,
+        page_hash="sha1:" + hashlib.sha1(b"").hexdigest(),
+        file_state=FileState.from_path(session_file),
+        stop_reason=stop_reason,
+    ).to_dict()
+    total_matches = sum(by_type.values())
+    result = {
+        "query": query,
+        "total_matches": total_matches,
+        "by_type": dict(sorted(by_type.items())),
+    }
+    coverage = _search_coverage(page_info)
+    result.update(coverage)
+    result["page_info"] = page_info
+    note = _coverage_note(total_matches, page_info, coverage, counting=True)
+    if note:
+        result["note"] = note
     return result
 
 
