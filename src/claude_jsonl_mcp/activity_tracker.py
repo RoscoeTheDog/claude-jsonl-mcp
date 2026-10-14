@@ -62,6 +62,7 @@ class SessionActivityTracker:
         MessageType.FILE_HISTORY,
         MessageType.SYSTEM,
         MessageType.QUEUE_OPERATION,
+        MessageType.ATTACHMENT,
         MessageType.UNKNOWN,
     }
 

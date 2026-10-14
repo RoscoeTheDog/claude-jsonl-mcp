@@ -28,6 +28,7 @@ class MessageType(Enum):
     SYSTEM = "system"
     FILE_HISTORY = "file-history-snapshot"
     PROGRESS = "progress"
+    ATTACHMENT = "attachment"
     UNKNOWN = "unknown"
 
 
@@ -231,6 +232,90 @@ def get_message_content(data: dict):
     return []
 
 
+# Attachment fields that carry readable text, in rendering order. `content`
+# is a string (hook_success) or a list of strings (hook_additional_context).
+ATTACHMENT_TEXT_FIELDS = (
+    'type', 'hookName', 'hookEvent', 'command',
+    'stdout', 'stderr', 'prompt', 'text', 'content',
+)
+
+
+def get_attachment(data: dict) -> Optional[dict]:
+    """Return the `attachment` object of a `type: "attachment"` record, else None."""
+    if data.get('type') != 'attachment':
+        return None
+    attachment = data.get('attachment')
+    return attachment if isinstance(attachment, dict) else None
+
+
+def attachment_type(data: dict) -> Optional[str]:
+    """Return the attachment's own type (e.g. 'hook_success'), else None."""
+    attachment = get_attachment(data)
+    if attachment is None:
+        return None
+    atype = attachment.get('type')
+    return atype if isinstance(atype, str) else None
+
+
+def attachment_text_fields(data: dict) -> list[tuple[str, str]]:
+    """Return an attachment record's readable text as (field, value) pairs.
+
+    Covers ATTACHMENT_TEXT_FIELDS of the attachment object plus each
+    `rendered[].content` string, which Claude Code stores at the RECORD's
+    top level beside `attachment` (the text the model actually saw).
+    Empty values and exact repeats (hook_success content == stdout) are
+    dropped. Non-attachment records return [].
+    """
+    attachment = get_attachment(data)
+    if attachment is None:
+        return []
+
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(field: str, value) -> None:
+        if isinstance(value, str) and value and value not in seen:
+            seen.add(value)
+            pairs.append((field, value))
+
+    for field in ATTACHMENT_TEXT_FIELDS:
+        value = attachment.get(field)
+        if isinstance(value, list):
+            for item in value:
+                _add(field, item)
+        else:
+            _add(field, value)
+
+    rendered = data.get('rendered')
+    if isinstance(rendered, list):
+        for item in rendered:
+            if isinstance(item, dict):
+                _add('rendered', item.get('content'))
+
+    return pairs
+
+
+def human_queued_command_text(data: dict) -> Optional[str]:
+    """Return the prompt text of a human-typed `queued_command`, else None.
+
+    A message the owner types while a turn is running is recorded as a
+    `queued_command` attachment, not a `user` record. Human ones carry
+    commandMode 'prompt' and origin.kind 'human'; task notifications
+    (commandMode 'task-notification') and meta/peer messages are not
+    human prompts.
+    """
+    if attachment_type(data) != 'queued_command':
+        return None
+    attachment = data['attachment']
+    origin = attachment.get('origin')
+    if attachment.get('commandMode') != 'prompt' or attachment.get('isMeta'):
+        return None
+    if not isinstance(origin, dict) or origin.get('kind') != 'human':
+        return None
+    prompt = attachment.get('prompt')
+    return prompt if isinstance(prompt, str) else None
+
+
 def has_matching_result(tool_id: str, messages: list[ParsedMessage]) -> bool:
     """Check if a tool_use has a matching tool_result in the message list.
 
@@ -265,6 +350,8 @@ def detect_message_type(data: dict) -> MessageType:
         - 'file-history-snapshot' type -> FILE_HISTORY
         - 'progress' type -> PROGRESS
         - 'system' type -> SYSTEM
+        - 'attachment' type -> ATTACHMENT (hook results, reminders,
+          queued commands; the subtype is attachment_type(data))
         - 'assistant' type:
             - With tool_use content -> TOOL_USE
             - Otherwise -> ASSISTANT
@@ -286,6 +373,9 @@ def detect_message_type(data: dict) -> MessageType:
 
     if msg_type == 'system':
         return MessageType.SYSTEM
+
+    if msg_type == 'attachment':
+        return MessageType.ATTACHMENT
 
     if msg_type == 'assistant':
         # Check if content contains tool_use blocks
