@@ -96,16 +96,64 @@ def test_first_prompt_skips_clear_wrappers_and_matches_first_typed_prompt(projec
     assert list_sessions(days=3650, first_prompt="parser output")["sessions"] == []
 
 
-def test_first_prompt_counts_a_typed_slash_command(projects):
-    _write(projects, ENC, "s-skill", [
+def test_first_prompt_skips_a_typed_slash_command_echo(projects):
+    # A skill command's <command-message> echo is a slash_command, not a human
+    # prompt (get_user_prompts' kinds); the first typed text after it is.
+    p = _write(projects, ENC, "s-skill", [
         _user("<command-message>context:GET_HANDOFF</command-message>\n"
               "<command-name>/context:GET_HANDOFF</command-name>", "2026-10-01T10:00:00Z",
               origin={"kind": "human"}),
         _user("# /context:GET_HANDOFF\nexpanded body", "2026-10-01T10:00:01Z", isMeta=True),
+        _user("<command-args>resume t1</command-args>", "2026-10-01T10:00:02Z"),
         _user("thanks", "2026-10-01T10:02:00Z"),
     ])
-    assert _ids(list_sessions(days=3650, first_prompt="get_handoff")) == ["s-skill"]
-    assert list_sessions(days=3650, first_prompt="expanded body")["sessions"] == []
+    for needle in ("get_handoff", "context:", "expanded body", "resume t1"):
+        assert list_sessions(days=3650, first_prompt=needle)["sessions"] == [], needle
+    hit = list_sessions(days=3650, first_prompt="thanks")
+    assert _ids(hit) == ["s-skill"]
+    with open(p, "rb") as f:
+        f.seek(hit["sessions"][0]["first_prompt_cursor"])
+        assert json.loads(f.readline())["message"]["content"] == "thanks"
+
+
+def test_first_prompt_follows_the_human_prompt_kind(projects):
+    # list_sessions' first prompt is the first USER record _prompt_kind labels
+    # human, except a mid-turn queued_command and an empty-text record.
+    human = _user("hello", "2026-10-01T10:00:00Z")
+    assert server._prompt_kind(human) == "human" and server._is_human_prompt(human)
+    for rec in (
+        _user("<command-message>adopt</command-message>", "2026-10-01T10:00:00Z"),
+        _user("<command-args>x</command-args>", "2026-10-01T10:00:00Z"),
+        _user("<system-reminder>ctx</system-reminder>", "2026-10-01T10:00:00Z"),
+        _user("<task-notification>t</task-notification>", "2026-10-01T10:00:00Z"),
+        _user("meta", "2026-10-01T10:00:00Z", isMeta=True),
+    ):
+        assert server._prompt_kind(rec) != "human", rec
+        assert server._is_human_prompt(rec) is False, rec
+    image_only = _user([{"type": "image", "source": {"type": "base64", "data": "AA=="}}],
+                       "2026-10-01T10:00:00Z")
+    assert server._prompt_kind(image_only) == "human"
+    assert server._is_human_prompt(image_only) is False
+    queued = {"type": "attachment", "timestamp": "2026-10-01T10:00:00Z", "sessionId": "x",
+              "attachment": {"type": "queued_command", "prompt": "also this",
+                             "commandMode": "prompt", "origin": {"kind": "human"}}}
+    assert server._prompt_kind(queued) == "human"
+    assert server._is_human_prompt(queued) is False
+
+
+def test_first_prompt_rows_stay_bounded(projects):
+    # Owner design rule: a filter returns fewer rows, never more content per call.
+    for i in range(30):
+        _write(projects, ENC, f"s-{i:02d}", [
+            _user("<command-message>context:GET_HANDOFF</command-message>",
+                  "2026-10-01T10:00:00Z"),
+            _user("x" * 4000 + f" prompt {i}", "2026-10-01T10:00:01Z"),
+        ])
+    assert list_sessions(days=3650, first_prompt="get_handoff")["sessions"] == []
+    page = list_sessions(days=3650, first_prompt="prompt", limit=10)
+    assert len(page["sessions"]) == 10 and page["page_info"]["has_more"] is True
+    assert len(json.dumps(page)) < 10 * 400
+    assert all("x" * 50 not in json.dumps(row) for row in page["sessions"])
 
 
 def test_first_prompt_session_without_human_prompt_never_matches(projects):
