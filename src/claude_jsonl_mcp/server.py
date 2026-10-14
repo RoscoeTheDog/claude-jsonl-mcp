@@ -2250,6 +2250,261 @@ def _count_search_matches(
     return result
 
 
+# session_timeline rows are copied from harness-written records, keyed on
+# the shapes measured in real transcripts (CLI 2.1.296-2.1.299):
+#   compaction    {"type": "system", "subtype": "compact_boundary",
+#                  "compactMetadata": {"trigger", "preTokens", "postTokens", ...}}
+#   clear/resume  {"type": "attachment", "attachment": {"hookEvent": "SessionStart",
+#                  "hookName": "SessionStart:clear" | "SessionStart:resume",
+#                  "toolUseID": ...}}
+# SessionStart:startup is a session's birth, not a boundary, and
+# SessionStart:compact is the same event as its compact_boundary record,
+# so neither becomes a row.
+_TIMELINE_HOOK_KINDS = {
+    "SessionStart:clear": "clear",
+    "SessionStart:resume": "resume",
+}
+_TIMELINE_COMPACT_FIELDS = ("trigger", "preTokens", "postTokens")
+_TIMELINE_USAGE_FIELDS = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
+# Held back from max_response_bytes for the envelope, so the whole
+# response -- not only the rows -- stays under the budget.
+_TIMELINE_ENVELOPE_RESERVE = 1024
+# A line carrying none of these markers cannot be a row, so it is never
+# json-decoded (a boundaries-only page scans the whole file).
+_TIMELINE_BOUNDARY_MARKERS = (b'"compact_boundary"', b'"SessionStart')
+_TIMELINE_USAGE_MARKER = b'"assistant"'
+
+
+def _timeline_row(
+    data: dict, offset: int, include_usage: bool
+) -> Optional[tuple[dict, Optional[tuple[str, Optional[str]]]]]:
+    """Return (row, dedupe_key) when a record is a timeline row, else None.
+
+    dedupe_key is (family, id): records sharing one id are one row. One
+    assistant message is written as several records (one per content
+    block) that repeat the same usage; one SessionStart event writes one
+    attachment per configured hook command, sharing a toolUseID.
+    """
+    rtype = data.get("type")
+    if rtype == "system" and data.get("subtype") == "compact_boundary":
+        row = {"kind": "compaction", "timestamp": data.get("timestamp"), "offset": offset}
+        meta = data.get("compactMetadata")
+        if isinstance(meta, dict):
+            for key in _TIMELINE_COMPACT_FIELDS:
+                if key in meta:
+                    row[key] = meta[key]
+        return row, None
+    if rtype == "attachment":
+        att = data.get("attachment")
+        if isinstance(att, dict) and att.get("hookEvent") == "SessionStart":
+            kind = _TIMELINE_HOOK_KINDS.get(att.get("hookName"))
+            if kind:
+                row = {
+                    "kind": kind,
+                    "timestamp": data.get("timestamp"),
+                    "offset": offset,
+                    "hook_name": att.get("hookName"),
+                }
+                return row, ("hook", att.get("toolUseID"))
+        return None
+    if include_usage and rtype == "assistant":
+        msg = data.get("message")
+        if isinstance(msg, dict) and isinstance(msg.get("usage"), dict):
+            usage = msg["usage"]
+            row = {
+                "kind": "usage",
+                "timestamp": data.get("timestamp"),
+                "offset": offset,
+                "message_id": msg.get("id"),
+                "model": msg.get("model"),
+            }
+            for key in _TIMELINE_USAGE_FIELDS:
+                if key in usage:
+                    row[key] = usage[key]
+            return row, ("usage", msg.get("id"))
+    return None
+
+
+def _scan_timeline(
+    path: Path,
+    *,
+    cursor: Optional[int],
+    limit: int,
+    mode: str,
+    snapshot_at: Optional[int],
+    include_usage: bool,
+    row_budget: int,
+) -> tuple[list[dict], PageInfo]:
+    """Scan one page of timeline rows with read_page's envelope semantics.
+
+    Unlike read_page there is no raw-bytes scan cap: rows are small and
+    sparse, so a page runs to the snapshot ceiling unless `limit` or
+    `row_budget` ends it. A page ends BEFORE the row that does not fit,
+    so next_cursor always lands on a new row (never mid-message).
+    """
+    start_offset = 0 if cursor is None else max(0, int(cursor))
+    current_size = path.stat().st_size
+    if mode == "snapshot":
+        echoed_snapshot = snapshot_at if snapshot_at is not None else current_size
+        ceiling = min(echoed_snapshot, current_size)
+    else:
+        echoed_snapshot = None
+        ceiling = current_size
+
+    markers = _TIMELINE_BOUNDARY_MARKERS
+    if include_usage:
+        markers = markers + (_TIMELINE_USAGE_MARKER,)
+
+    rows: list[dict] = []
+    hasher = hashlib.sha1()
+    last_key: dict[str, str] = {}
+    scanned = 0
+    row_bytes = 0
+    last_line_end = start_offset
+    stop_reason = "eof"
+
+    for line_start, line_end, line in _iter_lines_with_offsets(path, start_offset, ceiling):
+        hit = None
+        if any(m in line for m in markers):
+            try:
+                hit = _timeline_row(json.loads(line), line_start, include_usage)
+            except json.JSONDecodeError:
+                hit = None
+        if hit is not None:
+            row, key = hit
+            if key is not None and key[1] is not None and last_key.get(key[0]) == key[1]:
+                hit = None
+        if hit is None:
+            scanned += len(line)
+            last_line_end = line_end
+            continue
+        charge = len(json.dumps(row)) + 2
+        if rows and len(rows) >= limit:
+            stop_reason = "limit"
+            break
+        if rows and row_bytes + charge > row_budget:
+            stop_reason = "response_budget"
+            break
+        rows.append(row)
+        row_bytes += charge
+        hasher.update(line)
+        scanned += len(line)
+        last_line_end = line_end
+        if key is not None and key[1] is not None:
+            last_key[key[0]] = key[1]
+
+    has_more = last_line_end < ceiling
+    if not has_more:
+        stop_reason = "eof"
+    page_info = PageInfo(
+        cursor_start=start_offset,
+        cursor_end=last_line_end,
+        next_cursor=last_line_end if has_more else None,
+        has_more=has_more,
+        mode=mode,  # type: ignore[arg-type]
+        snapshot_at=echoed_snapshot,
+        page_bytes=scanned,
+        page_messages=len(rows),
+        page_hash="sha1:" + hasher.hexdigest(),
+        file_state=FileState.from_path(path),
+        stop_reason=stop_reason,
+    )
+    return rows, page_info
+
+
+@mcp.tool()
+def session_timeline(
+    session_id: str,
+    project_path: Optional[str] = None,
+    include_usage: bool = False,
+    cursor: Optional[int] = None,
+    limit: int = 50,
+    mode: str = "snapshot",
+    snapshot_at: Optional[int] = None,
+    max_response_bytes: int = 65536,
+) -> dict:
+    """List a session's boundaries: compactions, /clear and resumes (paginated).
+
+    Each row is copied from one harness-written record -- kind, timestamp,
+    offset (the record's byte offset; drill in with query_session(
+    cursor=offset, limit=1)) and, for a compaction, compactMetadata's
+    trigger / preTokens / postTokens. Nothing is inferred: the tool does not
+    judge how a session ended.
+
+    Kinds and their source records:
+        compaction: system record, subtype "compact_boundary".
+        clear / resume: the SessionStart hook attachment whose hookName is
+            "SessionStart:clear" / "SessionStart:resume" (copied as
+            hook_name). The harness writes it only when a SessionStart hook
+            is configured; without one these boundaries are not recorded. A
+            /clear is recorded in the session it STARTS, not the cleared one.
+        usage (only with include_usage=True): one row per assistant message
+            (message.id), copying message.usage's input_tokens,
+            cache_creation_input_tokens, cache_read_input_tokens and
+            output_tokens.
+
+    Pagination contract identical to query_session (opaque byte-offset
+    cursor, snapshot/live modes, page_info envelope). A page ends at
+    `limit` rows or when the response would exceed max_response_bytes
+    (page_info.stop_reason; "eof" means done).
+
+    Args:
+        session_id: Session UUID.
+        project_path: Optional project path to locate the session file.
+        include_usage: Add per-assistant-message usage rows. Default False.
+        cursor: Byte offset to resume from. None = start of file.
+        limit: Max rows per page (default 50).
+        mode: 'snapshot' (default) or 'live'.
+        snapshot_at: Snapshot ceiling from a prior page_info; echo back.
+        max_response_bytes: Budget for the whole response. Minimum 2048.
+
+    Returns:
+        Dict with `session_id`, `timeline` (rows in file order) and
+        `page_info`.
+
+    Raises:
+        ValueError: If session_id / mode / limit / max_response_bytes invalid.
+        FileNotFoundError: If the session file doesn't exist.
+    """
+    if not session_id:
+        raise ValueError("session_id cannot be empty")
+    if mode not in ("snapshot", "live"):
+        raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
+    if limit < 1:
+        raise ValueError(f"Invalid limit: {limit}. Must be at least 1")
+    if max_response_bytes < 2 * _TIMELINE_ENVELOPE_RESERVE:
+        raise ValueError(
+            f"Invalid max_response_bytes: {max_response_bytes}. "
+            f"Must be at least {2 * _TIMELINE_ENVELOPE_RESERVE}"
+        )
+
+    session_file = get_session_file_path(session_id, project_path)
+    if session_file is None:
+        session_file = find_session_file(session_id)
+    if session_file is None:
+        raise FileNotFoundError(f"Session file not found for session_id: {session_id}")
+
+    rows, page_info = _scan_timeline(
+        session_file,
+        cursor=cursor,
+        limit=limit,
+        mode=mode,
+        snapshot_at=snapshot_at,
+        include_usage=include_usage,
+        row_budget=max_response_bytes - _TIMELINE_ENVELOPE_RESERVE,
+    )
+    return {
+        "session_id": session_id,
+        "timeline": rows,
+        "page_info": page_info.to_dict(),
+    }
+
+
 VALID_SUMMARY_INCLUDES = {
     "counts",         # cheap, on by default
     "duration",       # cheap, on by default
