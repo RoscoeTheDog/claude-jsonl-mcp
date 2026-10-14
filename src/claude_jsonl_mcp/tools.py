@@ -515,37 +515,21 @@ def get_last_tool_call(
     }
 
 
-# Leading tags of user-type records that are not a typed prompt: local
-# command wrappers (/clear, /model, ...) and their output, and background
-# task notifications. A skill/prompt command invocation starts with
-# <command-message> instead and IS a typed prompt.
-_NON_PROMPT_PREFIXES = (
-    "<local-command-",
-    "<command-name>",
-    "<task-notification>",
-)
-
-
 def _is_human_prompt(data: dict) -> bool:
-    """True when a record is a prompt the human typed.
+    """True when a record can be a session's first human prompt.
 
-    Starts from get_user_prompts' notion of a user message (MessageType.USER:
-    user-type, not a tool result) and drops the records that only look like
-    one: isMeta records (command caveats, expanded skill bodies), records whose
-    origin names a non-human producer, and local-command / task-notification
-    wrappers.
+    A user record (MessageType.USER: user-type, not a tool result) that
+    _prompt_kind labels `human`, so slash-command echoes, isMeta records and
+    harness notifications never count. Two rules narrow the label: a
+    queued_command attachment arrives mid-turn and is never a session's first
+    prompt, and a record with no text (an image-only prompt) has nothing to
+    match.
     """
     if dict_to_parsed_message(data).type != MessageType.USER:
         return False
-    if data.get("isMeta"):
+    if not _user_record_text(data).strip():
         return False
-    origin = data.get("origin")
-    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
-        return False
-    text = _user_record_text(data).lstrip()
-    if not text:
-        return False
-    return not text.startswith(_NON_PROMPT_PREFIXES)
+    return _prompt_kind(data) == "human"
 
 
 def _user_record_text(data: dict) -> str:
@@ -742,9 +726,11 @@ def list_sessions(
             whose FIRST record is at or before it. With `since`, this
             keeps every session active inside the window.
         first_prompt: Optional substring (case-insensitive) of the first
-            prompt the human typed: tool results, isMeta records, /clear
-            and other local-command wrappers, and task notifications are
-            skipped. A session with no such prompt never matches.
+            prompt the human typed: the first record get_user_prompts
+            labels `human`. Tool results, isMeta records, slash-command
+            echoes (/clear, skill commands), harness notifications and
+            mid-turn queued messages are skipped. A session with no such
+            prompt never matches.
 
     Returns:
         Dict with:
