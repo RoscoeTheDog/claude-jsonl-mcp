@@ -31,6 +31,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - 2026-10-14T10:57:41-07:00 dev@b81e6f6 chore(queue): close drain batch B-01M4XQN3CBWCX7DM6998GF6APB (wave 1) [10 files] [occ=408629] [s=3e2a261f]
 - 2026-10-14T11:18:26-07:00 dev@c55e88d chore(queue): close drain batch B-01M4XS33M05GWR6WN1JFDSB034 (wave 2) [8 files] [occ=473331] [s=3e2a261f]
 - 2026-10-14T11:22:12-07:00 dev@128e4f2 chore(queue): record the main promote and raise the deploy [3 files] [occ=488203] [s=3e2a261f]
+- 2026-10-14T12:38:51-07:00 dev@37e69cf chore(queue): record the Hold ruling on the deploy [2 files] [occ=496175] [s=3e2a261f]
 
 ## Asks (hook-maintained -- do not hand-edit)
 
