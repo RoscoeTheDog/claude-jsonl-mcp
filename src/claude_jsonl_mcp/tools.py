@@ -34,6 +34,7 @@ from .session_reader import (
     encode_project_path,
     get_attachment,
     get_message_content,
+    human_queued_command_text,
     parse_jsonl_file,
 )
 from .session_monitor import wait_for_activity
@@ -540,20 +541,69 @@ def _is_human_prompt(data: dict) -> bool:
     origin = data.get("origin")
     if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
         return False
-    content = get_message_content(data)
-    if isinstance(content, str):
-        text = content
-    elif isinstance(content, list):
-        text = " ".join(
-            b.get("text", "") for b in content
-            if isinstance(b, dict) and b.get("type") == "text"
-        )
-    else:
-        text = ""
-    text = text.lstrip()
+    text = _user_record_text(data).lstrip()
     if not text:
         return False
     return not text.startswith(_NON_PROMPT_PREFIXES)
+
+
+def _user_record_text(data: dict) -> str:
+    """A user record's text blocks joined with spaces ('' when it has none)."""
+    content = get_message_content(data)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(
+            b.get("text", "") for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+    return ""
+
+
+# get_user_prompts' `kind` labels (issue #5). Labels come only from markers
+# the harness writes -- a user record's leading tag, isMeta, origin.kind and
+# the attachment type -- never from the wording.
+PROMPT_KINDS = ("human", "slash_command", "harness_notification", "queued")
+_SLASH_COMMAND_PREFIXES = (
+    "<command-name>",
+    "<command-message>",
+    "<command-args>",
+    "<local-command-",
+)
+_HARNESS_PREFIXES = ("<task-notification>", "<system-reminder>")
+
+
+def _prompt_kind(data: dict) -> Optional[str]:
+    """Label a record for get_user_prompts, or None when it is not a prompt.
+
+    A prompt is a user record that is not a tool result, or a
+    `queued_command` attachment (a message that arrived while a turn was
+    running). Labels:
+      human                -- a typed prompt, including a human queued_command
+                              (session_reader.human_queued_command_text)
+      slash_command        -- <command-name>/<command-message>/<command-args>/
+                              <local-command-*> records
+      harness_notification -- <task-notification>/<system-reminder> records,
+                              and isMeta or non-human-origin user records
+      queued               -- any other queued_command
+    Unlike _is_human_prompt (list_sessions' first prompt), an empty-text user
+    record (an image-only prompt) is labelled human: a label never hides one.
+    """
+    if attachment_type(data) == "queued_command":
+        return "human" if human_queued_command_text(data) is not None else "queued"
+    if dict_to_parsed_message(data).type != MessageType.USER:
+        return None
+    text = _user_record_text(data).lstrip()
+    if text.startswith(_SLASH_COMMAND_PREFIXES):
+        return "slash_command"
+    if text.startswith(_HARNESS_PREFIXES):
+        return "harness_notification"
+    origin = data.get("origin")
+    if data.get("isMeta") or (
+        isinstance(origin, dict) and origin.get("kind") not in (None, "human")
+    ):
+        return "harness_notification"
+    return "human"
 
 
 def _parse_iso_utc(value: str, name: str) -> datetime:
@@ -986,10 +1036,14 @@ def _extract_text_blocks(message, include_thinking: bool = False) -> str:
         tool_use    -> [tool_use:Name] {input json}
         tool_result -> [tool_result] / [tool_result:error] + text content
         image       -> [image]
-    Blocks join with newlines. Attachment records render through
-    _render_attachment.
+    Blocks join with newlines. A human queued_command (a message the owner
+    typed mid-turn) renders as its prompt text; other attachment records
+    render through _render_attachment.
     """
     if message.type == MessageType.ATTACHMENT:
+        prompt = human_queued_command_text(message.content)
+        if prompt is not None:
+            return prompt
         return _render_attachment(message)
 
     content = get_message_content(message.content)
@@ -2784,6 +2838,7 @@ def get_user_prompts(
     cursor: Optional[int] = None,
     mode: str = "snapshot",
     snapshot_at: Optional[int] = None,
+    kinds: Optional[list[str]] = None,
 ) -> dict:
     """Return user messages (human requests) from a session, paginated.
 
@@ -2792,7 +2847,11 @@ def get_user_prompts(
     orthogonal -- it caps the rendered preview length per prompt.
 
     Each prompt carries `match_cursor` (its byte offset in the file) so
-    agents can re-query around it via query_session.
+    agents can re-query around it via query_session, and `kind`:
+    'human' (typed by the owner), 'slash_command', 'harness_notification'
+    or 'queued' (another queued command). A message that arrived while a
+    turn was running (a queued_command attachment) also carries
+    `source: "mid-turn"`; prompts stay in file order.
 
     Args:
         session_id: Session UUID.
@@ -2802,6 +2861,8 @@ def get_user_prompts(
         cursor: Byte offset to resume scanning. None = start of file.
         mode: 'snapshot' (default) or 'live'.
         snapshot_at: Snapshot ceiling from a prior page_info; echo back.
+        kinds: Return only prompts of these kinds (e.g. ["human"]).
+            None (default) returns every prompt, labelled.
 
     Returns:
         Dict with session_id, prompts array, and page_info envelope.
@@ -2809,6 +2870,14 @@ def get_user_prompts(
     new_request_context()
     if mode not in ("snapshot", "live"):
         raise ValueError(f"Invalid mode: {mode}. Must be 'snapshot' or 'live'")
+    wanted = None
+    if kinds is not None:
+        wanted = set(kinds)
+        unknown = sorted(wanted - set(PROMPT_KINDS))
+        if unknown or not wanted:
+            raise ValueError(
+                f"Invalid kinds: {kinds}. Each must be one of {list(PROMPT_KINDS)}"
+            )
 
     session_file = get_session_file_path(session_id, project_path)
     if session_file is None:
@@ -2816,8 +2885,9 @@ def get_user_prompts(
     if session_file is None:
         raise ValueError(f"Session file not found for session_id: {session_id}")
 
-    def _is_user(data: dict) -> bool:
-        return dict_to_parsed_message(data).type == MessageType.USER
+    def _is_prompt(data: dict) -> bool:
+        kind = _prompt_kind(data)
+        return kind is not None and (wanted is None or kind in wanted)
 
     page = read_page(
         session_file,
@@ -2825,20 +2895,30 @@ def get_user_prompts(
         limit=limit,
         mode=mode,  # type: ignore[arg-type]
         snapshot_at=snapshot_at,
-        filter_fn=_is_user,
+        filter_fn=_is_prompt,
     )
 
     prompts = []
     truncated_count = 0
     for data, off in zip(page.messages, page.offsets):
         m = dict_to_parsed_message(data)
-        text, was_cut, full_chars = _preview_meta(m, max_chars=max_chars)
+        if m.type == MessageType.ATTACHMENT:
+            prompt = (get_attachment(data) or {}).get("prompt")
+            full_text = prompt.strip() if isinstance(prompt, str) else ""
+            full_chars = len(full_text)
+            was_cut = full_chars > max_chars
+            text = full_text[:max_chars] + "..." if was_cut else full_text
+        else:
+            text, was_cut, full_chars = _preview_meta(m, max_chars=max_chars)
         row = {
             "match_cursor": off,
+            "kind": _prompt_kind(data),
             "timestamp": _ts(m),
             "ago": _ago(m),
             "text": text,
         }
+        if m.type == MessageType.ATTACHMENT:
+            row["source"] = "mid-turn"
         if was_cut:
             row["text_truncated"] = True
             row["full_chars"] = full_chars

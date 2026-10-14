@@ -1,19 +1,23 @@
 # Thread: t261014-c690 (live)
 
-**Label**: adopt-urds-then-daemon | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: c690cb85 | **Judgment updated**: 2026-10-14T07:00:09Z
+**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T17:56:22Z
 
 ## Judgment (agent-maintained)
 
-task: adopt urds (DONE: PR #11 merged as 8800293) then /upstream:ADOPT_DAEMON brownfield, daemon-service 8.0.0 @ upstream main c034066
-phase: rewire done -- server.py->tools.py on mcp/server.py regions, config->app_settings (server+otel kept, sse migration in setup), CLI moved to infrastructure/cli, legacy flat modules + daemon/ + scripts/installer.py removed; suite 385 passed 0 failed; check_upstream 68 present 5 rendered 0 missing
-next action: compose manifest daemon-service entry, plant_pointers, adoption-profile.yaml, conflict report, docs (README/CLAUDE/BACKLOG BL-001), commit, PR
-blocker: backport opt-in + adoption-profile overrides (asked)
-remaining risk: large core rewire of a running service (server.py 2383L -> domain tools module, cli, daemon/* -> lifecycle/*); full test suite must pass before PR; uncommitted .claude-tooling/queue/findings.jsonl in live checkout
+task: adopt urds (DONE) + daemon-service 8.0.0 (PR #12, DONE: reconciled in validate) + max-agent drain of issues #5-#10
+phase: wave 1 (B-01M4XQN3CBWCX7DM6998GF6APB: #6 #8 #9 #10) + PR #12 + local gate landed on dev d7b0a1d via validate; gate 4/4, 443 passed, gate-pass recorded
+next action: commit stores + push dev/validate; triage agent findings; wave 2 (#5 mid-turn prompts, #7 search_sessions) on the tools.py layout; then promote dev -> main per promote.md
+blocker: none
+remaining risk: deploy (non-editable reinstall from main + service restart) is the owner's procedure, only after main is promoted; DEVELOPER.md section 7 still says the install is editable (U3); uv.lock on dev is stale (finding f5865b9fc7f)
 
 ## Units
 
 - [x] U1-adopt-urds  urds 2.28.0 adoption [auto] [gov] size:M verify:validate_urds.py expect:16/0/0 -- done 2026-10-14 (PR #11 -> 8800293)
-- [>] U2-adopt-daemon  daemon-service 8.0.0 brownfield adoption [ruling] [adopt] size:L verify:run_pytest tests/ + check_upstream --language python expect:all pass, present>=71 <- after U1
+- [x] U2-adopt-daemon  daemon-service 8.0.0 brownfield adoption, PR #12 [external] [adopt] size:L -- done 2026-10-14 (reconciled into validate f8d102b, on dev d7b0a1d; owner ruled the validate path 2026-10-14) <- after U1
+- [ ] U3-fix-deploy-doc  correct DEVELOPER.md 'deployed service runs the repo source' to the non-editable deploy rule [auto] [adopt] size:S verify:contains:DEVELOPER.md:The install is editable expect:nonzero <- after U2
+- [x] U4-drain-wave-1  issues #6 #8 #9 #10 via batch B-01M4XQN3CBWCX7DM6998GF6APB [auto] [adopt] size:L -- done 2026-10-14 (dev d7b0a1d)
+- [ ] U5-drain-wave-2  issues #5 (uid:01M4WEEK68S6KA0SVJRAWAP3PA) and #7 (uid:01M4WEEQ380Z9NRSVQ940CN2K7) [auto] [adopt] size:M <- after U4
+- [ ] U6-promote-main  promote dev -> main after the gate, per promote.md [auto] [adopt] size:S <- after U5
 
 ## Commits (hook-maintained -- do not hand-edit)
 - 2026-10-13T22:31:29-07:00 chore/upstream-urds-2.28.0@475155f chore(urds): migrate to URDS-schema v1.1 / urds filesystem-track v2.28.0 [42 files] [occ=245868] [s=c690cb85]
