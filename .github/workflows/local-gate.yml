@@ -1,0 +1,33 @@
+name: Local gate
+
+# The merge and promote gate for claude-jsonl-mcp. GitHub Actions is OFF on this repository, so
+# this file never runs on GitHub: it is the single list of gate steps that
+# .github/run_workflow_local.py executes on this machine.
+#   python .github/run_workflow_local.py               # stop at first FAIL
+#   python .github/run_workflow_local.py --keep-going  # run every step, then summarize
+# Steps call the project venv through `uv run --no-sync`, which resolves .venv on every OS.
+# Build that venv first with `uv sync --extra dev`. Never point the gate at the deployed
+# service's venv under %LOCALAPPDATA%\claude-jsonl-mcp.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: URDS scaffolding validator
+        run: uv run --no-sync python scripts/validate_urds.py
+
+      - name: Compile src
+        run: uv run --no-sync python -m compileall -q src
+
+      # Ratchets: no regression against .github/gate-baseline/, and the baseline may only
+      # shrink. See .github/gate_baseline.py for what each one compares.
+      - name: Pyflakes on src (ceiling)
+        run: uv run --no-sync python .github/gate_baseline.py ruff-f
+
+      - name: Tests (no new failures)
+        run: uv run --no-sync python .github/gate_baseline.py tests  # --process-timeout 1800
