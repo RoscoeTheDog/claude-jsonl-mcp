@@ -1143,7 +1143,9 @@ def _preview_meta(message, max_chars: int = 100) -> tuple[str, bool, int]:
     return full_text[:max_chars] + '...', True, len(full_text)
 
 
-def _match_window(text: str, query_lower: str, pattern, window: int = 200) -> tuple[str, int]:
+def _match_window(
+    text: str, query_lower: str, pattern, window: int = 200
+) -> tuple[str, Optional[int]]:
     """Center a preview on the FIRST match and count occurrences.
 
     A head-of-message preview can miss the hit entirely (the match may sit
@@ -1151,7 +1153,13 @@ def _match_window(text: str, query_lower: str, pattern, window: int = 200) -> tu
     row just to see WHY it matched. Returns (preview_centered_on_match,
     match_count). Falls back to a head preview when the match cannot be
     located (should not happen for rows the filter accepted).
+
+    An empty query matches no text, so its match_count is None, not the
+    len(text) + 1 that counting "" (or findall of an empty regex) gives.
     """
+    if not query_lower:
+        head = text[:window]
+        return (head + '...' if len(text) > window else head), None
     if pattern is not None:
         matches = pattern.findall(text)
         match_count = len(matches)
@@ -2234,6 +2242,8 @@ def _search_entry(
             "preview": preview,
             "match_count": match_count,
         }
+        if match_count is None:
+            del entry["match_count"]
         if len(searchable) > len(preview):
             entry["full_chars"] = len(searchable)
     elif format == "text":
@@ -3056,11 +3066,14 @@ def search_sessions(
                         "preview": preview,
                         "match_count": match_count,
                     }
+                    if match_count is None:
+                        del entry["match_count"]
                     if m.type == MessageType.ATTACHMENT:
                         entry["attachment_type"] = attachment_type(m.content)
                     if call is not None:
                         if not query:
-                            del entry["preview"], entry["match_count"]
+                            entry.pop("preview", None)
+                            entry.pop("match_count", None)
                         entry.update(_tool_call_fields(call, previews=True))
                     entries.append(entry)
                 cost = sum(len(json.dumps(e)) + 2 for e in entries)

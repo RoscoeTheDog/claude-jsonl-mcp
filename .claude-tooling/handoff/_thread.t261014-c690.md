@@ -1,6 +1,6 @@
 # Thread: t261014-c690 (live)
 
-**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T22:04:19Z
+**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T22:19:46Z
 
 ## Judgment (agent-maintained)
 
@@ -19,7 +19,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - [x] U5-drain-wave-2  issues #5 (uid:01M4WEEK68S6KA0SVJRAWAP3PA) and #7 (uid:01M4WEEQ380Z9NRSVQ940CN2K7) [auto] [adopt] size:M <- after U4 -- done 2026-10-14 (dev 92f27f4)
 - [x] U6-promote-main  promote dev -> main after the gate, per promote.md [auto] [adopt] size:S <- after U5 -- done 2026-10-14 (main c55e88d, backup d7ff854, gate 4/4 481 passed at that SHA, far side verified)
 
-- [~] U7-deploy-main  reinstall the service non-editable from main c55e88d and restart it [ruling] [adopt] size:S raised:01M4XTCDJZA9PNF8VXE56X6SDH <- after U6 -- parked 2026-10-14: owner ruled Hold by question (service stays on v0.4.1 until the owner picks a moment; decision closed, issue #13 closed)
+- [~] U7-deploy-main  reinstall the service non-editable from main and restart it [external] [adopt] size:S raised:01M4XTCDJZA9PNF8VXE56X6SDH gate:external(owner: needs an admin shell for the installer and sc stop/start; lift: the owner picks a moment, per the Hold ruling 2026-10-14) <- after U6 -- parked 2026-10-14: owner ruled Hold by question; decision closed, issue #13 closed
 - [x] U8-drain-wave-3  first_prompt kind alignment + #7 tool-call filters via batch B-01M4Y5KYA8S2DYNNQSN0T6REG0 [auto] [adopt] size:M -- done 2026-10-14 (dev 622a39a)
 
 ## Commits (hook-maintained -- do not hand-edit)
@@ -34,6 +34,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - 2026-10-14T11:22:12-07:00 dev@128e4f2 chore(queue): record the main promote and raise the deploy [3 files] [occ=488203] [s=3e2a261f]
 - 2026-10-14T12:38:51-07:00 dev@37e69cf chore(queue): record the Hold ruling on the deploy [2 files] [occ=496175] [s=3e2a261f]
 - 2026-10-14T14:37:57-07:00 dev@5ca3193 chore(queue): owner directs the drain of the two open rows [2 files] [occ=511598] [s=3e2a261f]
+- 2026-10-14T15:04:25-07:00 dev@f2e06eb chore(queue): close drain batch B-01M4Y5KYA8S2DYNNQSN0T6REG0 [7 files] [occ=549764] [s=3e2a261f]
 
 ## Asks (hook-maintained -- do not hand-edit)
 
