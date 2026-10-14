@@ -1,6 +1,6 @@
 # Thread: t261014-c690 (live)
 
-**Label**: adopt-urds-then-daemon | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: c690cb85 | **Judgment updated**: 2026-10-14T05:45:41Z
+**Label**: adopt-urds-then-daemon | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: c690cb85 | **Judgment updated**: 2026-10-14T05:46:21Z
 
 ## Judgment (agent-maintained)
 
@@ -17,6 +17,7 @@ remaining risk: large core rewire of a running service (server.py 2383L -> domai
 
 ## Commits (hook-maintained -- do not hand-edit)
 - 2026-10-13T22:31:29-07:00 chore/upstream-urds-2.28.0@475155f chore(urds): migrate to URDS-schema v1.1 / urds filesystem-track v2.28.0 [42 files] [occ=245868] [s=c690cb85]
+- 2026-10-13T22:46:06-07:00 chore/upstream-daemon-service-8.0.0@39d985d wip(daemon-service): plant 8.0.0 snippets at mirrored paths [87 files] [occ=395944] [s=c690cb85]
 
 ## Asks (hook-maintained -- do not hand-edit)
 
