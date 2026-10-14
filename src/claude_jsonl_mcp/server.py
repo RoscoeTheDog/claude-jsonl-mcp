@@ -32,7 +32,7 @@ from .config import Settings
 from .otel_receiver import GRPC_AVAILABLE, OtelReceiver
 from dataclasses import asdict
 
-from .pagination import FileState, read_page
+from .pagination import FileState, _iter_lines_with_offsets, read_page
 from .paths import get_claude_projects_dir
 from .session_reader import (
     MessageType,
@@ -527,12 +527,149 @@ def get_last_tool_call(
     }
 
 
+# Leading tags of user-type records that are not a typed prompt: local
+# command wrappers (/clear, /model, ...) and their output, and background
+# task notifications. A skill/prompt command invocation starts with
+# <command-message> instead and IS a typed prompt.
+_NON_PROMPT_PREFIXES = (
+    "<local-command-",
+    "<command-name>",
+    "<task-notification>",
+)
+
+
+def _is_human_prompt(data: dict) -> bool:
+    """True when a record is a prompt the human typed.
+
+    Starts from get_user_prompts' notion of a user message (MessageType.USER:
+    user-type, not a tool result) and drops the records that only look like
+    one: isMeta records (command caveats, expanded skill bodies), records whose
+    origin names a non-human producer, and local-command / task-notification
+    wrappers.
+    """
+    if dict_to_parsed_message(data).type != MessageType.USER:
+        return False
+    if data.get("isMeta"):
+        return False
+    origin = data.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return False
+    content = get_message_content(data)
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        text = " ".join(
+            b.get("text", "") for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+    else:
+        text = ""
+    text = text.lstrip()
+    if not text:
+        return False
+    return not text.startswith(_NON_PROMPT_PREFIXES)
+
+
+def _parse_iso_utc(value: str, name: str) -> datetime:
+    """Parse an ISO-8601 timestamp argument; a naive value is taken as UTC."""
+    try:
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        raise ValueError(f"Invalid {name}: {value!r}. Expected an ISO-8601 timestamp")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _record_time(data: dict) -> Optional[datetime]:
+    """A record's own timestamp, or None when it carries none."""
+    m = dict_to_parsed_message(data)
+    return None if m.timestamp_missing else m.timestamp
+
+
+def _last_record_time(session_file: Path, size: int) -> Optional[datetime]:
+    """Timestamp of the last timestamped record, read from the file's tail.
+
+    Reads a growing window back from EOF (64 KiB, doubling) and stops at the
+    first complete line that carries a timestamp, so a session costs one
+    small read unless its last records are huge.
+    """
+    window = 65536
+    with open(session_file, "rb") as f:
+        while True:
+            start = max(0, size - window)
+            f.seek(start)
+            lines = f.read(size - start).split(b"\n")
+            if start > 0:
+                lines = lines[1:]  # first piece may be a partial line
+            for line in reversed(lines):
+                if not line.strip():
+                    continue
+                try:
+                    data = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    ts = _record_time(data)
+                    if ts is not None:
+                        return ts
+            if start == 0:
+                return None
+            window *= 2
+
+
+def _session_head(
+    session_file: Path,
+    size: int,
+    want_first_ts: bool,
+    want_cwd: bool,
+    want_prompt: bool,
+) -> dict:
+    """Scan a session forward only as far as the requested fields need.
+
+    Returns any of: first_timestamp (datetime), cwd (str), first_prompt
+    (searchable text) and first_prompt_cursor (byte offset of that record).
+    Stops at the first record that completes the set.
+    """
+    found: dict = {}
+    for off, _end, line in _iter_lines_with_offsets(session_file, 0, size):
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        if want_first_ts and "first_timestamp" not in found:
+            ts = _record_time(data)
+            if ts is not None:
+                found["first_timestamp"] = ts
+        if want_cwd and "cwd" not in found and isinstance(data.get("cwd"), str):
+            found["cwd"] = data["cwd"]
+        if want_prompt and "first_prompt" not in found and _is_human_prompt(data):
+            found["first_prompt"] = _extract_searchable_text(dict_to_parsed_message(data))
+            found["first_prompt_cursor"] = off
+        if ((not want_first_ts or "first_timestamp" in found)
+                and (not want_cwd or "cwd" in found)
+                and (not want_prompt or "first_prompt" in found)):
+            break
+    return found
+
+
+def _norm_path_text(value: str) -> str:
+    """Case- and separator-insensitive form for path substring matching."""
+    return value.replace("\\", "/").lower()
+
+
 @mcp.tool()
 def list_sessions(
     days: int = 7,
     project_filter: Optional[str] = None,
     limit: int = 50,
     cursor: Optional[int] = None,
+    cwd: Optional[str] = None,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    first_prompt: Optional[str] = None,
 ) -> dict:
     """List Claude Code sessions from ~/.claude/projects/ (paginated).
 
@@ -545,19 +682,41 @@ def list_sessions(
     between calls may shift indices, so agents should treat the cursor
     as "skip N items" for the current listing.
 
+    Filters are optional and ANDed. `cwd`, `since`, `until` and
+    `first_prompt` read only the records they need from each candidate
+    (the head up to the first match, or the tail), never a whole page of
+    content; rows carry numbers and locators, never prompt text.
+
     Args:
         days: Lookback period in days (default: 7). Only include sessions
-            modified within the last N days.
+            modified within the last N days. Ignored when `since` or
+            `until` is given (the explicit window replaces it).
         project_filter: Optional substring to filter project paths
             (case-insensitive).
         limit: Max sessions per page (default 50).
         cursor: Integer index to resume from. None = start.
+        cwd: Optional substring of the working directory the session
+            recorded (its first `cwd` field); case-insensitive, `\\` and
+            `/` match each other. Exact where `project_filter` relies on
+            the lossy directory-name decode.
+        since: Optional ISO-8601 timestamp (naive = UTC). Keep sessions
+            whose LAST record is at or after it.
+        until: Optional ISO-8601 timestamp (naive = UTC). Keep sessions
+            whose FIRST record is at or before it. With `since`, this
+            keeps every session active inside the window.
+        first_prompt: Optional substring (case-insensitive) of the first
+            prompt the human typed: tool results, isMeta records, /clear
+            and other local-command wrappers, and task notifications are
+            skipped. A session with no such prompt never matches.
 
     Returns:
         Dict with:
         - sessions: List of {session_id, project_path, encoded_dir,
           last_modified, size_bytes, size_kb}, sorted by last_modified
-          desc then session_id asc.
+          desc then session_id asc. Rows also carry `cwd` when `cwd` is
+          given, `first_timestamp` and `last_timestamp` when `since` or
+          `until` is given, and `first_prompt_cursor` (byte offset for
+          query_session) when `first_prompt` is given.
         - page_info: {cursor_start, cursor_end, next_cursor, has_more,
           mode: "live", page_items, page_hash}
 
@@ -581,10 +740,19 @@ def list_sessions(
             },
         }
 
+    since_dt = _parse_iso_utc(since, "since") if since is not None else None
+    until_dt = _parse_iso_utc(until, "until") if until is not None else None
+    cwd_needle = _norm_path_text(cwd) if cwd is not None else None
+    prompt_needle = first_prompt.lower() if first_prompt is not None else None
+    want_window = since_dt is not None or until_dt is not None
+
     if not claude_dir.exists():
         return _empty_response()
 
-    cutoff_time = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff_time = (
+        None if want_window
+        else datetime.now(timezone.utc) - timedelta(days=days)
+    )
 
     # Collect ALL matching sessions (flat list), then sort + slice.
     all_sessions: list[dict] = []
@@ -606,7 +774,43 @@ def list_sessions(
                 size_kb = round(stat.st_size / 1024, 1)
             except OSError:
                 continue
-            if last_modified < cutoff_time:
+            if cutoff_time is not None and last_modified < cutoff_time:
+                continue
+            extra: dict = {}
+            try:
+                if want_window:
+                    last_ts = _last_record_time(session_file, stat.st_size)
+                    if last_ts is None:
+                        continue
+                    if since_dt is not None and last_ts < since_dt:
+                        continue
+                if want_window or cwd_needle is not None or prompt_needle is not None:
+                    head = _session_head(
+                        session_file,
+                        stat.st_size,
+                        want_first_ts=want_window,
+                        want_cwd=cwd_needle is not None,
+                        want_prompt=prompt_needle is not None,
+                    )
+                    if want_window:
+                        first_ts = head.get("first_timestamp")
+                        if first_ts is None:
+                            continue
+                        if until_dt is not None and first_ts > until_dt:
+                            continue
+                        extra["first_timestamp"] = first_ts.isoformat()
+                        extra["last_timestamp"] = last_ts.isoformat()
+                    if cwd_needle is not None:
+                        rec_cwd = head.get("cwd")
+                        if rec_cwd is None or cwd_needle not in _norm_path_text(rec_cwd):
+                            continue
+                        extra["cwd"] = rec_cwd
+                    if prompt_needle is not None:
+                        if ("first_prompt" not in head
+                                or prompt_needle not in head["first_prompt"].lower()):
+                            continue
+                        extra["first_prompt_cursor"] = head["first_prompt_cursor"]
+            except OSError:
                 continue
             all_sessions.append({
                 "session_id": session_file.stem,
@@ -615,6 +819,7 @@ def list_sessions(
                 "last_modified": last_modified.isoformat(),
                 "size_bytes": stat.st_size,
                 "size_kb": size_kb,
+                **extra,
             })
 
     # Stable sort: newest first, tiebreak on session_id.
