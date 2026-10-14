@@ -36,9 +36,12 @@ from .pagination import FileState, _iter_lines_with_offsets, read_page
 from .paths import get_claude_projects_dir
 from .session_reader import (
     MessageType,
+    attachment_text_fields,
+    attachment_type,
     decode_project_path,
     dict_to_parsed_message,
     encode_project_path,
+    get_attachment,
     get_message_content,
     parse_jsonl_file,
 )
@@ -918,6 +921,9 @@ def _extract_searchable_text(message) -> str:
     Returns:
         All text content concatenated with spaces
     """
+    if message.type == MessageType.ATTACHMENT:
+        return ' '.join(value for _, value in attachment_text_fields(message.content))
+
     content = get_message_content(message.content)
     text_parts = []
 
@@ -969,6 +975,22 @@ def _ts(message) -> Optional[str]:
     return message.timestamp.isoformat()
 
 
+def _render_attachment(message) -> str:
+    """Render an attachment record (hook result, reminder, queued command)
+    for the text tier: a `[attachment:<type> exitCode=N]` header, then one
+    `field: value` line per text field (see attachment_text_fields)."""
+    data = message.content
+    header = f"[attachment:{attachment_type(data) or '?'}"
+    exit_code = (get_attachment(data) or {}).get('exitCode')
+    if isinstance(exit_code, int):
+        header += f" exitCode={exit_code}"
+    lines = [header + "]"]
+    for field, value in attachment_text_fields(data):
+        if field != 'type':
+            lines.append(f"{field}: {value}")
+    return '\n'.join(lines)
+
+
 def _extract_text_blocks(message, include_thinking: bool = False) -> str:
     """Render a message's content as readable text, whole, envelope-free.
 
@@ -980,8 +1002,12 @@ def _extract_text_blocks(message, include_thinking: bool = False) -> str:
         tool_use    -> [tool_use:Name] {input json}
         tool_result -> [tool_result] / [tool_result:error] + text content
         image       -> [image]
-    Blocks join with newlines.
+    Blocks join with newlines. Attachment records render through
+    _render_attachment.
     """
+    if message.type == MessageType.ATTACHMENT:
+        return _render_attachment(message)
+
     content = get_message_content(message.content)
     if isinstance(content, str):
         return content
@@ -1051,6 +1077,12 @@ def _preview_meta(message, max_chars: int = 100) -> tuple[str, bool, int]:
     the explicit fields are what tell an agent to escalate to
     format="text" / "full" instead of concluding the data isn't there.
     """
+    if message.type == MessageType.ATTACHMENT:
+        full_text = _extract_searchable_text(message).strip()
+        if len(full_text) <= max_chars:
+            return full_text, False, len(full_text)
+        return full_text[:max_chars] + '...', True, len(full_text)
+
     content = get_message_content(message.content)
     text_parts = []
     if isinstance(content, list):
@@ -1120,7 +1152,9 @@ def _record_matches_types(data: dict, msg, type_values: Optional[set]) -> bool:
     a record with a tool call (and symmetrically for user/tool_result).
     Match against the record's FACETS instead: the derived type, plus
     "assistant" when a raw assistant record carries a text block, plus
-    "user" when a raw user record carries non-tool_result content.
+    "user" when a raw user record carries non-tool_result content, plus
+    "attachment:<attachment type>" (e.g. "attachment:hook_success") for an
+    attachment record.
     """
     if type_values is None:
         return True
@@ -1128,6 +1162,8 @@ def _record_matches_types(data: dict, msg, type_values: Optional[set]) -> bool:
         return True
 
     raw_type = data.get('type')
+    if raw_type == 'attachment':
+        return f"attachment:{attachment_type(data)}" in type_values
     if raw_type == 'assistant' and 'assistant' in type_values:
         content = get_message_content(data)
         if isinstance(content, list):
@@ -1210,10 +1246,13 @@ def query_session(
             session (same fallback as search_session/get_user_prompts).
         message_types: Filter to these message types (user, assistant,
             tool_use, tool_result, queue-operation, system,
-            file-history-snapshot). None/empty returns all types.
+            file-history-snapshot, attachment). None/empty returns all types.
             Facet-aware: "assistant" also matches assistant records whose
             prose shares a record with a tool_use (and "user" likewise),
             so a prose filter cannot silently drop mixed records.
+            "attachment:<type>" (e.g. "attachment:hook_non_blocking_error")
+            selects one attachment kind; attachment rows carry
+            `attachment_type`.
         since_timestamp: ISO8601 timestamp; only messages at-or-after.
         format: 'summary' | 'text' | 'full' | 'compact' (see first line).
         cursor: Byte offset to resume from. None = start of file.
@@ -1363,6 +1402,10 @@ def query_session(
                 "tool_id": m.tool_id,
                 "content": content,
             })
+
+    for row, m in zip(msgs, parsed):
+        if m.type == MessageType.ATTACHMENT:
+            row["attachment_type"] = attachment_type(m.content)
 
     result = {
         "messages": msgs,
@@ -2016,6 +2059,8 @@ def search_session(
                 "tool_id": m.tool_id,
                 "content": m.content,
             }
+        if m.type == MessageType.ATTACHMENT:
+            entry["attachment_type"] = attachment_type(m.content)
         result_matches.append(entry)
 
     result = {
