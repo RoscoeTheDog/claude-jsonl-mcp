@@ -1,10 +1,18 @@
 # Checkpoint: t261014-c690
 
 **Label**: drain-jsonl-issues
-**Status**: CHECKPOINT (auto-authored 2026-10-14T22:28:39Z, refreshed from the shard at work_queue.py gate-pass db177f4c6279; a mechanical view -- the shard is the authority)
+**Status**: CHECKPOINT (auto-authored 2026-10-14T23:43:39Z, deadman fire; session idle)
 **Supersedes**: nothing — consumed by GET_HANDOFF only if newer than the last sNNN
-**Resume cursor**: session 3e2a261f-ebfc-426f-8cfe-319505f6f1ba | jsonl offset 5203203 | 2026-10-14T22:28:39Z | shard HEAD e529c15da
-**Objective**: adopt urds (DONE) + daemon-service 8.0.0 (PR #12, DONE: reconciled in validate) + max-agent drain of issues #5-#10
+**Resume cursor**: session 3e2a261f-ebfc-426f-8cfe-319505f6f1ba | jsonl offset 5404186 | 2026-10-14T23:43:39Z | shard HEAD e8b8945
+**Skill Version**: context v2.146.1-alpha
+**Objective**: adopt urds + daemon-service 8.0.0 (PR #12) + drain every open claude-jsonl-mcp issue through validate -> dev -> main
+
+---
+
+## Do Not
+
+- Install into `%LOCALAPPDATA%\claude-jsonl-mcp\venv`, run the installer, or stop/start/restart `claude-jsonl-mcp-daemon` while developing — because: other live sessions depend on the deployed service (owner ruling 2026-10-14) — until: a change is gated and promoted to main AND the owner, who holds the admin shell, chooses to deploy
+- Land any branch straight on `dev` — because: owner ruled branches reconcile in `validate`, gate there, fast-forward `dev`, then promote `main` — unless: the commit is queue/register bookkeeping on `dev` itself
 
 ---
 
@@ -12,25 +20,35 @@
 
 | Resource | Expected | Verify |
 |----------|----------|--------|
-| `claude-jsonl-mcp` | on `dev` at e529c15da | `git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" log --oneline -1` |
-| thread shard `_thread.t261014-c690.md` | judgment as rendered here | read the shard |
+| `claude-jsonl-mcp` main checkout | on `dev` at e8b8945, only `.claude-tooling/drain/` untracked plus this shard | `git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" status --porcelain; git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" log --oneline -1` |
+| `validate` worktree `.claude/worktrees/validate` | branch `validate` at e8b8945, clean; origin/validate e8b8945 | `git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp/.claude/worktrees/validate" status --porcelain; git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" rev-parse --short origin/validate` |
+| `origin/main` | e8b8945 (promoted, gate 4/4, 523 passed at that SHA) | `git -C "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp" ls-remote origin refs/heads/main` |
+| deployed service venv | claude_jsonl_mcp 0.4.1, non-editable (deploy on Hold) | `ls "$LOCALAPPDATA/claude-jsonl-mcp/venv/Lib/site-packages" \| grep -i claude_jsonl_mcp` |
+| leftover empty dirs | `.claude/worktrees/drain-4W4K00PZ`, `drain-RAWAP3PA`, `release-B-01M4XS33M05GWR6WN1JFDSB034` exist, no git state (held open by this session's process) | `ls -d "C:/Users/Admin/Documents/GitHub/claude-jsonl-mcp/.claude/worktrees"/*/` |
 
 ---
 
 ## Read First
 
-- The shard `_thread.t261014-c690.md`: this file was rendered from it mechanically, so anything said since lives there and in the transcript after the cursor.
-- phase: wave 1 (#6 #8 #9 #10) + PR #12 + local gate on dev d7b0a1d; wave 2 (B-01M4XS33M05GWR6WN1JFDSB034: #5 #7) + DEVELOPER.md fix + uv.lock on dev 92f27f4; gate 4/4, 481 passed, gate-pass recorded
-- remaining risk: deploy (non-editable reinstall from main + service restart) is the owner's procedure, only after main is promoted; DEVELOPER.md section 7 still says the install is editable (U3); uv.lock on dev is stale (finding f5865b9fc7f)
+- The shard `_thread.t261014-c690.md` — authoritative judgment and units; this file is a view of it.
+- `.claude-tooling/BACKLOG.md` — the runtime work register (created this session; every drained row is ticked there).
 
 ---
 
 ## Next Steps
 
-1. promote dev -> main (batch B-01M4Y5KYA8S2DYNNQSN0T6REG0 gated at 622a39a, 517 passed); open: empty-query match_count row (uid:01M4Y6W1KGA2391R3J4W4K00PZ); daemon-service 8.1.0 pull; deploy held by owner
+1. Pull daemon-service 8.0.0 -> 8.2.0 (two minor releases) and reconcile through validate [auto] size:M — `/upstream:FETCH_DAEMON` previews, `/upstream:PULL_DAEMON` applies
 
-Parked:
-- reinstall the service non-editable from main and restart it -- owner ruled Hold by question; decision closed, issue #13 closed
+Waiting on others:
+- Reinstall the service non-editable from main and restart it [external] — waits on the owner's admin shell, at a moment the owner picks (Hold ruling 2026-10-14; decision closed, issue #13 closed)
+
+---
+
+## Decisions Made
+
+- Branches reconcile in `validate` -> gate -> `dev` -> promote `main` (owner, 2026-10-14)
+- PR #12 keeps daemon-service's installer; deploys stay a non-editable reinstall from promoted main; service tree not adopted (owner, 2026-10-14)
+- Deploy held (owner, by question 2026-10-14); a deploy unit is EXTERNAL, owner-only (owner correction 2026-10-14)
 
 ---
 
@@ -39,3 +57,5 @@ Parked:
 - thread: t261014-c690
 - label: drain-jsonl-issues
 - source_session: 3e2a261f-ebfc-426f-8cfe-319505f6f1ba
+- memory: feedback_deployment.md (deployment rules), feedback_branching.md (validate integration path)
+- upstream issue: https://github.com/RoscoeTheDog/claude-code-tooling/issues/523 (affected_run src-layout selection)
