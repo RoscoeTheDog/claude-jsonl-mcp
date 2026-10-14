@@ -1,0 +1,2 @@
+# One failing or erroring pytest node ID per line (or a test file that fails to collect).
+# This file may only shrink: `python .github/gate_baseline.py tests --prune` drops what got better.

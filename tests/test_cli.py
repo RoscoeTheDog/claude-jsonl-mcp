@@ -121,6 +121,11 @@ def test_config_validate_with_valid_config(tmp_path, monkeypatch):
         'claude_jsonl_mcp.config.get_config_file_path',
         lambda: config_file
     )
+    # The CLI holds its own reference; without this the test validates the live service config.
+    monkeypatch.setattr(
+        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        lambda: config_file
+    )
 
     try:
         result = runner.invoke(app, ['config', 'validate'])
