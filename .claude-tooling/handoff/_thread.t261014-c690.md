@@ -1,12 +1,12 @@
 # Thread: t261014-c690 (live)
 
-**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T19:38:45Z
+**Label**: drain-jsonl-issues | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: 3e2a261f | **Judgment updated**: 2026-10-14T22:04:19Z
 
 ## Judgment (agent-maintained)
 
 task: adopt urds (DONE) + daemon-service 8.0.0 (PR #12, DONE: reconciled in validate) + max-agent drain of issues #5-#10
 phase: wave 1 (#6 #8 #9 #10) + PR #12 + local gate on dev d7b0a1d; wave 2 (B-01M4XS33M05GWR6WN1JFDSB034: #5 #7) + DEVELOPER.md fix + uv.lock on dev 92f27f4; gate 4/4, 481 passed, gate-pass recorded
-next action: drain the open rows: #7 tool-call filters (uid:01M4XSW0486X04WPK0W5F55JRS), first_prompt kind alignment (uid:01M4XSK5X0EQMMS9ZP45HEJB25); pull daemon-service 8.1.0 (/upstream:FETCH_DAEMON then PULL_DAEMON)
+next action: promote dev -> main (batch B-01M4Y5KYA8S2DYNNQSN0T6REG0 gated at 622a39a, 517 passed); open: empty-query match_count row (uid:01M4Y6W1KGA2391R3J4W4K00PZ); daemon-service 8.1.0 pull; deploy held by owner
 blocker: none
 remaining risk: deploy (non-editable reinstall from main + service restart) is the owner's procedure, only after main is promoted; DEVELOPER.md section 7 still says the install is editable (U3); uv.lock on dev is stale (finding f5865b9fc7f)
 
@@ -20,6 +20,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - [x] U6-promote-main  promote dev -> main after the gate, per promote.md [auto] [adopt] size:S <- after U5 -- done 2026-10-14 (main c55e88d, backup d7ff854, gate 4/4 481 passed at that SHA, far side verified)
 
 - [~] U7-deploy-main  reinstall the service non-editable from main c55e88d and restart it [ruling] [adopt] size:S raised:01M4XTCDJZA9PNF8VXE56X6SDH <- after U6 -- parked 2026-10-14: owner ruled Hold by question (service stays on v0.4.1 until the owner picks a moment; decision closed, issue #13 closed)
+- [x] U8-drain-wave-3  first_prompt kind alignment + #7 tool-call filters via batch B-01M4Y5KYA8S2DYNNQSN0T6REG0 [auto] [adopt] size:M -- done 2026-10-14 (dev 622a39a)
 
 ## Commits (hook-maintained -- do not hand-edit)
 - 2026-10-13T22:31:29-07:00 chore/upstream-urds-2.28.0@475155f chore(urds): migrate to URDS-schema v1.1 / urds filesystem-track v2.28.0 [42 files] [occ=245868] [s=c690cb85]
@@ -32,6 +33,7 @@ remaining risk: deploy (non-editable reinstall from main + service restart) is t
 - 2026-10-14T11:18:26-07:00 dev@c55e88d chore(queue): close drain batch B-01M4XS33M05GWR6WN1JFDSB034 (wave 2) [8 files] [occ=473331] [s=3e2a261f]
 - 2026-10-14T11:22:12-07:00 dev@128e4f2 chore(queue): record the main promote and raise the deploy [3 files] [occ=488203] [s=3e2a261f]
 - 2026-10-14T12:38:51-07:00 dev@37e69cf chore(queue): record the Hold ruling on the deploy [2 files] [occ=496175] [s=3e2a261f]
+- 2026-10-14T14:37:57-07:00 dev@5ca3193 chore(queue): owner directs the drain of the two open rows [2 files] [occ=511598] [s=3e2a261f]
 
 ## Asks (hook-maintained -- do not hand-edit)
 
