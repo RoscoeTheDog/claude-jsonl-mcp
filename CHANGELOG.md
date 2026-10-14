@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `tests/test_cli.py::test_config_validate_with_valid_config` validated the live service config instead of its fixture.
+- An empty-query search hit (a type-only search, or a tool-call filter used alone) reported `match_count` as the length of the record's text plus one; it now carries no `match_count`, since an empty query matches no text.
 - DEVELOPER.md said the deployed service runs the repo checkout; it runs a non-editable install, and the section now gives the deployment rules.
 
 ### Security
