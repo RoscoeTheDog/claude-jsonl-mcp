@@ -7,6 +7,7 @@ regions (start_otel_receiver / stop_otel_receiver below).
 """
 
 import asyncio
+import base64
 import hashlib
 import json
 import re
@@ -1892,6 +1893,41 @@ async def wait_for_activity_tool(
     return result
 
 
+def _make_search_matcher(query: str, regex: bool, message_types: Optional[list[str]]):
+    """The one definition of a search match, shared by search_session and
+    search_sessions so a cross-session count equals the sum of per-session
+    counts.
+
+    Returns (match_type, query_lower, pattern): match_type(data) gives the
+    record's message type when it matches, else None; query_lower and
+    pattern feed _match_window.
+
+    Raises:
+        ValueError: If regex is True and the pattern does not compile.
+    """
+    type_values = set(message_types) if message_types else None
+    pattern = None
+    if regex:
+        try:
+            pattern = re.compile(query, re.IGNORECASE)
+        except re.error as e:
+            raise ValueError(f"Invalid regex pattern: {e}")
+    query_lower = query.lower()
+
+    def match_type(data: dict) -> Optional[str]:
+        msg = dict_to_parsed_message(data)
+        if not _record_matches_types(data, msg, type_values):
+            return None
+        text = _extract_searchable_text(msg)
+        if pattern is not None:
+            hit = bool(pattern.search(text))
+        else:
+            hit = query_lower in text.lower()
+        return msg.type.value if hit else None
+
+    return match_type, query_lower, pattern
+
+
 @mcp.tool()
 def search_session(
     session_id: str,
@@ -1980,30 +2016,10 @@ def search_session(
     if session_file is None:
         raise ValueError(f"Session file not found for session_id: {session_id}")
 
-    type_values = set(message_types) if message_types else None
-    pattern = None
-    if regex:
-        try:
-            pattern = re.compile(query, re.IGNORECASE)
-        except re.error as e:
-            raise ValueError(f"Invalid regex pattern: {e}")
-    query_lower = query.lower()
-
     # Filter combines type predicate AND content match. read_page treats
     # non-matches as "advance cursor, don't yield" -- giving us a search
     # that paginates over MATCHES while linearly scanning the file.
-    # _match_type is the one definition of a match: content pages and
-    # count_only must agree on it. Returns the message type, or None.
-    def _match_type(data: dict) -> Optional[str]:
-        msg = dict_to_parsed_message(data)
-        if not _record_matches_types(data, msg, type_values):
-            return None
-        text = _extract_searchable_text(msg)
-        if pattern is not None:
-            hit = bool(pattern.search(text))
-        else:
-            hit = query_lower in text.lower()
-        return msg.type.value if hit else None
+    _match_type, query_lower, pattern = _make_search_matcher(query, regex, message_types)
 
     def _filter(data: dict) -> bool:
         return _match_type(data) is not None
@@ -2233,6 +2249,402 @@ def _count_search_matches(
     result.update(coverage)
     result["page_info"] = page_info
     note = _coverage_note(total_matches, page_info, coverage, counting=True)
+    if note:
+        result["note"] = note
+    return result
+
+
+# search_sessions walk cursor: "ss1.<state>.<done>", both parts base64url
+# without padding. <state> is JSON: a = walk start (epoch seconds; anchors
+# the days window for every page), f = fingerprint of the search arguments,
+# s/e = session id and encoded dir of the session the page stopped inside
+# (null when it stopped between sessions), o/c = byte offset and snapshot
+# ceiling inside it, b = bytes of the sessions already finished. <done> =
+# a 4-byte key per finished session, so a session that moves in
+# list_sessions order while the walk runs is still scanned exactly once.
+_WALK_CURSOR_VERSION = "ss1"
+_WALK_KEY_BYTES = 4
+MAX_SEARCH_REGEX_CHARS = 512
+DEFAULT_WALK_SCAN_BYTES = 256 * 1024 * 1024
+# Response bytes held back for the envelope (coverage, page_info, note).
+_WALK_ENVELOPE_RESERVE = 2048
+
+
+def _walk_key(encoded_dir: str, session_id: str) -> bytes:
+    digest = hashlib.sha1(f"{encoded_dir}/{session_id}".encode("utf-8")).digest()
+    return digest[:_WALK_KEY_BYTES]
+
+
+def _b64e(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64d(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def _encode_walk_cursor(state: dict, done: set) -> str:
+    head = _b64e(json.dumps(state, separators=(",", ":")).encode("utf-8"))
+    return f"{_WALK_CURSOR_VERSION}.{head}.{_b64e(b''.join(sorted(done)))}"
+
+
+def _decode_walk_cursor(cursor: str) -> tuple[dict, set]:
+    """Parse a search_sessions cursor into (state, done keys)."""
+    try:
+        version, head, body = cursor.split(".")
+        if version != _WALK_CURSOR_VERSION:
+            raise ValueError(version)
+        state = json.loads(_b64d(head))
+        raw = _b64d(body)
+        if not isinstance(state, dict) or len(raw) % _WALK_KEY_BYTES:
+            raise ValueError("shape")
+        if not isinstance(state["a"], (int, float)) or not isinstance(state["f"], str):
+            raise ValueError("a/f")
+        for key in ("o", "b"):
+            if not isinstance(state[key], int) or state[key] < 0:
+                raise ValueError(key)
+        for key in ("s", "e"):
+            if state[key] is not None and not isinstance(state[key], str):
+                raise ValueError(key)
+        if state["c"] is not None and not isinstance(state["c"], int):
+            raise ValueError("c")
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ValueError(
+            "Invalid cursor for search_sessions: pass page_info.next_cursor "
+            "from a previous search_sessions page unchanged"
+        )
+    done = {raw[i:i + _WALK_KEY_BYTES] for i in range(0, len(raw), _WALK_KEY_BYTES)}
+    return state, done
+
+
+def _walk_sessions(
+    as_of: float,
+    days: int,
+    project_filter: Optional[str],
+    cwd: Optional[str],
+    since: Optional[str],
+    until: Optional[str],
+) -> list[dict]:
+    """The sessions a search_sessions walk covers, in list_sessions order.
+
+    Selection is list_sessions' own (project_filter, cwd, since, until).
+    The `days` window is anchored at the walk's start (as_of), not at each
+    call, so a resumed walk keeps the cutoff it began with.
+    """
+    lister = getattr(list_sessions, "fn", list_sessions)
+    explicit = since is not None or until is not None
+    span = days
+    if not explicit:
+        span = days + int(max(0.0, time.time() - as_of) // 86400) + 1
+    rows = lister(
+        days=span, project_filter=project_filter, limit=10**9,
+        cwd=cwd, since=since, until=until,
+    )["sessions"]
+    if explicit:
+        return rows
+    cutoff = as_of - days * 86400
+    return [r for r in rows if datetime.fromisoformat(r["last_modified"]).timestamp() >= cutoff]
+
+
+@mcp.tool()
+def search_sessions(
+    query: str,
+    regex: bool = False,
+    days: int = 7,
+    project_filter: Optional[str] = None,
+    message_types: Optional[list[str]] = None,
+    limit: int = 50,
+    cursor: Optional[str] = None,
+    cwd: Optional[str] = None,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    count_only: bool = False,
+    max_seconds: float = 10.0,
+    max_scan_bytes: int = DEFAULT_WALK_SCAN_BYTES,
+    max_response_bytes: int = 65536,
+) -> dict:
+    """Search many sessions in one call, grouped by session (paginated).
+
+    Walks the sessions list_sessions selects (same filters, same order:
+    last_modified desc, session_id asc) and matches records with the same
+    rule as search_session, so a count here equals the sum of
+    search_session counts over the same sessions.
+
+    Content pages return `sessions`: [{session_id, project_path,
+    encoded_dir, last_modified, matches: [{match_cursor, type, tool,
+    timestamp, preview, match_count}]}]. A preview is centered on the
+    match; fetch the whole record with query_session(session_id,
+    cursor=match_cursor, limit=1).
+
+    count_only=True returns NO content: {total_matches, by_type, sessions:
+    [{session_id, project_path, encoded_dir, total_matches, by_type}]}.
+    At most `limit` session rows; the rest are summed in `other`. A row
+    marked `partial` covers only part of that session; ADD the counts
+    across pages.
+
+    Every page reports coverage: sessions_scanned / sessions_in_window,
+    scanned_bytes / total_bytes and `complete`. "no matches" is stated only
+    when the walk is complete. A page stops at `limit` matches,
+    max_response_bytes, max_scan_bytes or max_seconds (page_info.stop_reason:
+    limit | response_budget | scan_cap | time_budget | eof); resume with
+    cursor=page_info.next_cursor. The cursor names the session the page
+    stopped in and the byte offset inside it; sessions already finished are
+    never rescanned, and each session is read up to its size when the walk
+    reached it.
+
+    Args:
+        query: Search string (case-insensitive substring by default).
+        regex: If True, treat query as a Python re pattern (max 512 chars).
+        days: Lookback in days, anchored at the walk's first page (default 7).
+            Ignored when `since` or `until` is given.
+        project_filter: Substring of the project path (see list_sessions).
+        message_types: Filter to message types before matching (facet-aware,
+            as search_session).
+        limit: Max matches per content page, or max session rows per count
+            page (default 50).
+        cursor: page_info.next_cursor of the previous page. None = start.
+        cwd: Substring of the session's recorded cwd (see list_sessions).
+        since: ISO-8601; sessions whose last record is at or after it.
+        until: ISO-8601; sessions whose first record is at or before it.
+        count_only: Count matches per session instead of returning them.
+        max_seconds: Time budget for one call (default 10, clamped to 0-60).
+        max_scan_bytes: Raw bytes one call may read (default 256 MiB).
+        max_response_bytes: Payload budget for one page (default 64 KB).
+
+    Raises:
+        ValueError: If the regex is invalid or too long, or the cursor is
+            malformed or belongs to a different search.
+    """
+    new_request_context()
+    if regex and len(query) > MAX_SEARCH_REGEX_CHARS:
+        raise ValueError(
+            f"Regex pattern too long: {len(query)} chars (max {MAX_SEARCH_REGEX_CHARS})"
+        )
+    match_type, query_lower, pattern = _make_search_matcher(query, regex, message_types)
+    fingerprint = hashlib.sha1(json.dumps(
+        [query, regex, sorted(message_types or []), days, project_filter, cwd, since, until]
+    ).encode("utf-8")).hexdigest()[:12]
+
+    if cursor:
+        state, done = _decode_walk_cursor(cursor)
+        if state["f"] != fingerprint:
+            raise ValueError(
+                "cursor belongs to a different search_sessions search; resume "
+                "with the same query, filters and days, or start without a cursor"
+            )
+    else:
+        state = {"a": round(time.time(), 3), "f": fingerprint,
+                 "s": None, "e": None, "o": 0, "c": None, "b": 0}
+        done = set()
+    as_of = state["a"]
+
+    rows = _walk_sessions(as_of, days, project_filter, cwd, since, until)
+    current = None
+    if state["s"] is not None:
+        for r in rows:
+            if r["session_id"] == state["s"] and r["encoded_dir"] == state["e"]:
+                current = r
+                break
+    pending = [] if current is None else [current]
+    pending += [
+        r for r in rows
+        if r is not current and _walk_key(r["encoded_dir"], r["session_id"]) not in done
+    ]
+    in_window = len(done) + len(pending)
+
+    budget = min(max(float(max_seconds), 0.0), MAX_COUNT_SECONDS)
+    deadline = time.monotonic() + budget
+    scan_budget = max(1, int(max_scan_bytes))
+    limit = max(1, int(limit))
+    # The cursor grows with the walk; hold back room for it and the envelope.
+    reserve = _WALK_ENVELOPE_RESERVE + 6 * in_window + len(query.encode("utf-8"))
+    projects = get_claude_projects_dir()
+
+    groups: list[dict] = []
+    other = {"sessions": 0, "total_matches": 0}
+    by_type: Counter = Counter()
+    page_matches = 0
+    used = 0
+    scanned = 0
+    lines = 0
+    done_bytes = state["b"]
+    stop_reason = "eof"
+    stopped = False
+    pause = None  # (row, offset, ceiling) when the page stops inside a session
+    next_index = len(pending)
+
+    for index, row in enumerate(pending):
+        key = _walk_key(row["encoded_dir"], row["session_id"])
+        path = projects / row["encoded_dir"] / f"{row['session_id']}.jsonl"
+        try:
+            size = path.stat().st_size
+        except OSError:
+            done.add(key)
+            continue
+        if row is current:
+            start = state["o"]
+            ceiling = size if state["c"] is None else min(state["c"], size)
+        else:
+            start, ceiling = 0, size
+        pos = start
+        group = None
+        session_counts: Counter = Counter()
+        try:
+            for line_start, line_end, line in _iter_lines_with_offsets(path, start, ceiling):
+                if lines:
+                    if time.monotonic() >= deadline:
+                        stop_reason = "time_budget"
+                    elif scanned + len(line) > scan_budget:
+                        stop_reason = "scan_cap"
+                    if stop_reason != "eof":
+                        stopped = True
+                        pos = line_start
+                        break
+                lines += 1
+                scanned += len(line)
+                pos = line_end
+                try:
+                    data = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                mtype = match_type(data)
+                if mtype is None:
+                    continue
+                if count_only:
+                    session_counts[mtype] += 1
+                    continue
+                m = dict_to_parsed_message(data)
+                preview, match_count = _match_window(
+                    _extract_searchable_text(m), query_lower, pattern
+                )
+                entry = {
+                    "match_cursor": line_start,
+                    "type": m.type.value,
+                    "tool": m.tool_name if m.tool_name else None,
+                    "timestamp": _ts(m),
+                    "preview": preview,
+                    "match_count": match_count,
+                }
+                if m.type == MessageType.ATTACHMENT:
+                    entry["attachment_type"] = attachment_type(m.content)
+                cost = len(json.dumps(entry)) + 2
+                header = None
+                if group is None:
+                    header = {
+                        "session_id": row["session_id"],
+                        "project_path": row["project_path"],
+                        "encoded_dir": row["encoded_dir"],
+                        "last_modified": row["last_modified"],
+                        "matches": [],
+                    }
+                    cost += len(json.dumps(header)) + 2
+                if page_matches and used + cost + reserve > max_response_bytes:
+                    stop_reason = "response_budget"
+                    stopped = True
+                    pos = line_start
+                    break
+                if header is not None:
+                    group = header
+                    groups.append(group)
+                group["matches"].append(entry)
+                used += cost
+                page_matches += 1
+                if page_matches >= limit:
+                    stop_reason = "limit"
+                    stopped = True
+                    break
+        except OSError:
+            pos = ceiling
+
+        if session_counts:
+            total = sum(session_counts.values())
+            by_type.update(session_counts)
+            count_row = {
+                "session_id": row["session_id"],
+                "project_path": row["project_path"],
+                "encoded_dir": row["encoded_dir"],
+                "total_matches": total,
+                "by_type": dict(sorted(session_counts.items())),
+            }
+            if start > 0 or (stopped and pos < ceiling):
+                count_row["partial"] = True
+            cost = len(json.dumps(count_row)) + 2
+            if len(groups) < limit and used + cost + reserve <= max_response_bytes:
+                groups.append(count_row)
+                used += cost
+            else:
+                other["sessions"] += 1
+                other["total_matches"] += total
+
+        if pos >= ceiling:
+            done.add(key)
+            done_bytes += ceiling
+        else:
+            pause = (row, pos, ceiling)
+        if stopped:
+            next_index = index + 1
+            break
+
+    remaining = pending[next_index:]
+    has_more = pause is not None or bool(remaining)
+    if not has_more:
+        stop_reason = "eof"
+    scanned_bytes = done_bytes + (pause[1] if pause else 0)
+    total_bytes = (done_bytes + (pause[2] if pause else 0)
+                   + sum(r["size_bytes"] for r in remaining))
+
+    next_cursor = None
+    if has_more:
+        nstate = dict(state)
+        nstate.update(s=None, e=None, o=0, c=None, b=done_bytes)
+        if pause is not None:
+            prow, poff, pceil = pause
+            nstate.update(s=prow["session_id"], e=prow["encoded_dir"], o=poff, c=pceil)
+        next_cursor = _encode_walk_cursor(nstate, done)
+
+    result: dict = {"query": query}
+    if count_only:
+        n_found = sum(by_type.values())
+        result["total_matches"] = n_found
+        result["by_type"] = dict(sorted(by_type.items()))
+        result["sessions"] = groups
+        if other["sessions"]:
+            result["other"] = other
+    else:
+        n_found = page_matches
+        result["sessions"] = groups
+        result["match_count"] = page_matches
+    result.update({
+        "sessions_scanned": len(done),
+        "sessions_in_window": in_window,
+        "scanned_bytes": scanned_bytes,
+        "total_bytes": total_bytes,
+        "complete": not has_more,
+    })
+    result["page_info"] = {
+        "next_cursor": next_cursor,
+        "has_more": has_more,
+        "stop_reason": stop_reason,
+        "as_of": datetime.fromtimestamp(as_of, tz=timezone.utc).isoformat(),
+        "page_bytes": scanned,
+        "page_matches": n_found,
+    }
+    part = (f"{len(done)} of {in_window} sessions, "
+            f"{scanned_bytes} of {total_bytes} bytes")
+    note = None
+    if not has_more:
+        if in_window == 0:
+            note = "no sessions in the window"
+        elif n_found == 0:
+            note = "no matches in the rest of the walk" if cursor else "no matches"
+    elif n_found == 0:
+        note = (f"no matches in the scanned part ({part}); resume with "
+                f"cursor=page_info.next_cursor")
+    elif count_only:
+        note = (f"partial: {part} scanned; resume with "
+                f"cursor=page_info.next_cursor and add the counts")
     if note:
         result["note"] = note
     return result
