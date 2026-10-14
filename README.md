@@ -192,9 +192,10 @@ The server runs as a Windows service and serves MCP over streamable-HTTP at `htt
 
 - `list_sessions`: List session files, filterable by repo, date range and first prompt
 - `search_session`: Search messages by content, type, or timestamp; reports scan coverage and can count only
+- `search_sessions`: Search across sessions in one call, with coverage and a count-only mode
 - `session_timeline`: A session's compactions, clears and resumes
 - `get_session_summary`: Get high-level session summary
-- `get_user_prompts`: Get all user prompts from a session
+- `get_user_prompts`: Get a session's prompts, each labelled by kind, including messages typed mid-turn
 - `get_session_status`: Get real-time session liveness status
 
 ## Development
