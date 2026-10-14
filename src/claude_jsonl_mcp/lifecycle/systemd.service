@@ -1,0 +1,58 @@
+# Systemd user service unit for MCP daemon bootstrap.
+#
+# Installation:
+#   1. Copy to ~/.config/systemd/user/claude-jsonl-mcp-daemon.service
+#   2. Edit ExecStart to point to your bootstrap script
+#   3. Reload: systemctl --user daemon-reload
+#   4. Enable: systemctl --user enable claude-jsonl-mcp-daemon
+#   5. Start: systemctl --user start claude-jsonl-mcp-daemon
+#   6. Enable linger: loginctl enable-linger $USER
+#
+# Placeholders to customize:
+#   - claude-jsonl-mcp: Lowercase app name (e.g., "graphiti")
+#   - claude-jsonl-mcp: Display name (e.g., "Graphiti")
+#   - /path/to/claude-jsonl-mcp-bootstrap: Path to bootstrap script
+#
+# Commands:
+#   Reload:  systemctl --user daemon-reload
+#   Enable:  systemctl --user enable claude-jsonl-mcp-daemon
+#   Start:   systemctl --user start claude-jsonl-mcp-daemon
+#   Stop:    systemctl --user stop claude-jsonl-mcp-daemon
+#   Status:  systemctl --user status claude-jsonl-mcp-daemon
+#   Logs:    journalctl --user -u claude-jsonl-mcp-daemon -f
+#   Linger:  loginctl enable-linger $USER
+
+[Unit]
+Description=claude-jsonl-mcp Daemon Bootstrap
+Documentation=https://github.com/your-org/claude-jsonl-mcp
+After=network.target
+
+[Service]
+Type=simple
+
+# Main executable
+ExecStart=/path/to/claude-jsonl-mcp-bootstrap
+
+# Restart on failure
+Restart=always
+RestartSec=30
+
+# Environment
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# Environment=claude-jsonl-mcp_LOG_LEVEL=INFO
+
+# Working directory (XDG compliant)
+WorkingDirectory=%h/.local/share/claude-jsonl-mcp
+
+# Resource limits
+LimitNOFILE=1024
+
+# Security hardening (optional but recommended)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/claude-jsonl-mcp %h/.config/claude-jsonl-mcp %h/.local/state/claude-jsonl-mcp %h/.cache/claude-jsonl-mcp
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

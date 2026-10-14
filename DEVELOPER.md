@@ -35,27 +35,27 @@ claude-jsonl-mcp is an MCP server that lets agents query Claude Code's session J
 ### MCP server
 
 **Responsibility**: FastMCP tool surface over session files.
-**Source**: `src/claude_jsonl_mcp/server.py`, `session_reader.py`, `pagination.py`
+**Source**: `src/claude_jsonl_mcp/tools.py` (registered on the daemon-service snippet `mcp/server.py`), `session_reader.py`, `pagination.py`
 **Public interface**: tools `list_sessions`, `query_session`, `search_session`, `get_session_summary`, `get_user_prompts`, `get_session_status`, `get_last_tool_call`, `validate_dispatch`, `wait_for_activity_tool`
 
 ### Daemon / Windows service
 
 **Responsibility**: single service, per-user workers, WTS session detection, perpetual backoff, dynamic port fallback (ADR-001, -005, -006, -007, -008).
-**Source**: `src/claude_jsonl_mcp/daemon/`
+**Source**: `src/claude_jsonl_mcp/lifecycle/` (daemon-service snippets)
 **Public interface**: the `claude-jsonl-mcp-daemon` service; config at `~/.claude-jsonl-mcp/config.json`
 
 ### CLI + installer
 
 **Responsibility**: `claude-jsonl-mcp` CLI (hooks, config, daemon, setup) and the stdlib-only installer family.
-**Source**: `src/claude_jsonl_mcp/cli/`, `scripts/installer.py`, `scripts/uninstaller.py`, `scripts/build_installer.py`
+**Source**: `src/claude_jsonl_mcp/infrastructure/cli/` (snippet app + domain command modules), `scripts/installer/`, `scripts/uninstaller.py`, `scripts/build_installer.py`
 **Public interface**: `claude-jsonl-mcp hooks install|uninstall|status`, installer menu
 
 ## 4. Key Entry Points
 
-- `src/claude_jsonl_mcp/server.py` — every MCP tool; start here
+- `src/claude_jsonl_mcp/tools.py` — every MCP tool; start here
 - `src/claude_jsonl_mcp/session_reader.py` — JSONL parsing helpers (`get_message_content`, `decode_project_path`)
-- `src/claude_jsonl_mcp/daemon/dispatcher.py` — multi-user worker dispatch
-- `src/claude_jsonl_mcp/cli/__init__.py` — CLI entry (`claude_jsonl_mcp.cli:app`)
+- `src/claude_jsonl_mcp/app_settings.py` — domain config (`server`, `otel`) layered on the settings snippet
+- `src/claude_jsonl_mcp/infrastructure/cli/__init__.py` — CLI entry (`claude_jsonl_mcp.infrastructure.cli:app`)
 
 ## 5. Active Design Decisions
 

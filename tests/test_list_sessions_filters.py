@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_jsonl_mcp import server
+from claude_jsonl_mcp import tools as server
 
 list_sessions = getattr(server.list_sessions, "fn", server.list_sessions)
 

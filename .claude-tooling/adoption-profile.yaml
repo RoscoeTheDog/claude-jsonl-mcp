@@ -1,0 +1,8 @@
+profile_version: "1.0"          # schema: components/templates/daemon-service/resources/SSOT/adoption-profile.md
+component: daemon-service
+adapter: python                 # matches .template-manifest.json components.daemon-service.language
+fork: "claude-jsonl-mcp"
+baseline: daemon-service@1.2    # current upstream baseline at adoption (daemon-service 8.0.0)
+updated: "2026-10-14"
+overrides: {}                   # baseline accepted verbatim (owner, 2026-10-14)
+additions: {}

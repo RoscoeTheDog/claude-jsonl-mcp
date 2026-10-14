@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-import claude_jsonl_mcp.server as srv
-from claude_jsonl_mcp.server import session_timeline as session_timeline_tool
+import claude_jsonl_mcp.tools as srv
+from claude_jsonl_mcp.tools import session_timeline as session_timeline_tool
 
 session_timeline = session_timeline_tool.fn
 

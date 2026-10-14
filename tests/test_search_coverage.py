@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_jsonl_mcp.server import search_session as search_session_tool
+from claude_jsonl_mcp.tools import search_session as search_session_tool
 
 search_session = search_session_tool.fn
 
@@ -64,7 +64,7 @@ def _big_session(tmp_path: Path, n: int = 40, every: int = 3) -> tuple[Path, int
 
 @pytest.fixture
 def patched(monkeypatch):
-    import claude_jsonl_mcp.server as srv
+    import claude_jsonl_mcp.tools as srv
 
     def _use(f: Path):
         monkeypatch.setattr(srv, "find_session_file", lambda sid: f)

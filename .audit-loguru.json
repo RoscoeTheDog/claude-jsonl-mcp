@@ -1,0 +1,33 @@
+{
+  "schema": "audit_loguru_calls.v1",
+  "files_scanned": 79,
+  "violations": 3,
+  "opt_outs": 0,
+  "by_rule": {
+    "loguru-printf": 3
+  },
+  "details": [
+    {
+      "file": "src\\claude_jsonl_mcp\\security\\common\\content_scanner.py",
+      "line": 618,
+      "col": 8,
+      "rule": "loguru-printf",
+      "detail": "printf-style marker in `manifest %s is invalid JSON: %s; skipping adopter rules` -- loguru does not interpolate `%`-style markers"
+    },
+    {
+      "file": "src\\claude_jsonl_mcp\\security\\common\\content_scanner.py",
+      "line": 731,
+      "col": 8,
+      "rule": "loguru-printf",
+      "detail": "printf-style marker in `Cannot read input: %s` -- loguru does not interpolate `%`-style markers"
+    },
+    {
+      "file": "src\\claude_jsonl_mcp\\security\\common\\content_scanner.py",
+      "line": 425,
+      "col": 16,
+      "rule": "loguru-printf",
+      "detail": "printf-style marker in `ContentRule %r has invalid pattern %r: %s; rule skipped` -- loguru does not interpolate `%`-style markers"
+    }
+  ],
+  "opt_out_details": []
+}

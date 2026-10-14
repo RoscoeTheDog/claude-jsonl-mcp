@@ -22,6 +22,11 @@ dependencies = [
     "httpx>=0.24",
     "python-dotenv>=1.0",
     "rich>=13.0",
+    # daemon-service 8.0.0 snippet runtime deps (helpers/migrate-brownfield.md Step 6a)
+    "anyio>=4.0",
+    "aiolimiter>=1.1.0",
+    "pybreaker>=1.4.0",
+    "cryptography>=42.0",  # reveal buffer encryption (observability/log_redaction.py)
     "pywin32>=306; sys_platform == 'win32'",
 ]
 
@@ -38,7 +43,7 @@ otel = [
 ]
 
 [project.scripts]
-claude-jsonl-mcp = "claude_jsonl_mcp.cli:app"
+claude-jsonl-mcp = "claude_jsonl_mcp.infrastructure.cli:app"
 
 # Single version source: src/claude_jsonl_mcp/__version__.py. The static
 # `version =` field previously drifted (pyproject said 0.3.0 while the

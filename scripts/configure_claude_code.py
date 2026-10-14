@@ -1,390 +1,392 @@
 #!/usr/bin/env python3
-"""Configure Claude Code CLI to use claude-jsonl-mcp server.
+# [TEMPLATE:FILE id=01KR6N6EE2HQAM9PFWQR15HY2S]
+"""Configure Claude Code CLI with MCP server entry.
 
-This script adds the MCP server configuration to ~/.claude.json,
-using the appropriate venv Python path for the current platform.
+This script manages the ~/.claude.json configuration file to add, update,
+or remove MCP server entries for HTTP daemon connections. Also
+registers/deregisters the server in the port discovery manifest
+(~/.claude/mcp-daemons.json) for automatic port remapping.
+
+Values: APP_NAME, PACKAGE_NAME, DEFAULT_PORT (and the rest of the canonical set) come from the adopter-owned template_values module.
 
 Usage:
-    python configure_claude_code.py              # Auto-detect paths
-    python configure_claude_code.py --venv PATH  # Use specific venv
-    python configure_claude_code.py --remove     # Remove configuration
-    python configure_claude_code.py --show       # Show current config
+    configure_claude_code.py --port <port>       # Add/update MCP server entry
+    configure_claude_code.py --show            # Show current config
+    configure_claude_code.py --remove          # Remove MCP server entry
+    configure_claude_code.py --desktop --port  # Configure Claude Desktop instead
 """
+from __future__ import annotations
 
-import argparse
 import json
-import os
 import sys
 from pathlib import Path
-
-try:
-    from claude_jsonl_mcp.paths import get_config_file_path as _get_config_file_path
-except ImportError:
-    _get_config_file_path = None  # type: ignore[assignment]
+from typing import Any
 
 
-# Configuration constants
-APP_NAME = "claude-jsonl-mcp"
-PACKAGE_NAME = "claude_jsonl_mcp"
-DEFAULT_PORT = 8422
+def _load_template_values():
+    """The adopter's values module, loaded BY PATH (src/<pkg>/template_values.py).
+
+    Scripts stay stdlib-only and never import the package; the values module has no
+    package imports of its own, so executing it by path is safe before anything is
+    installed."""
+    import importlib.util
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    hits = sorted(set(root.glob("src/*/template_values.py")) | set(root.glob("*/src/template_values.py")))
+    if len(hits) != 1:
+        raise SystemExit(f"[ERROR] expected exactly one template_values.py under {root}, found {len(hits)}")
+    spec = importlib.util.spec_from_file_location("template_values", hits[0])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-def get_claude_config_path() -> Path:
-    """Get the path to Claude Code CLI config file.
+_TEMPLATE_VALUES = _load_template_values()
+APP_NAME = _TEMPLATE_VALUES.APP_NAME
+CONFIG_PATH = _TEMPLATE_VALUES.CONFIG_PATH
+DEFAULT_PORT = _TEMPLATE_VALUES.DEFAULT_PORT
 
-    Returns:
-        Path to ~/.claude.json
-    """
+# Configuration - customize for your MCP server
+# Platform config path for port discovery manifest (supports ~ and $VAR)
+# Windows: $LOCALAPPDATA/APP_NAME/config/config.json
+# macOS:   ~/Library/Preferences/APP_NAME/config.json
+# Linux:   ~/.config/APP_NAME/config.json
+
+
+def get_claude_cli_config_path() -> Path:
+    """Get path to Claude Code CLI config file (~/.claude.json)."""
     return Path.home() / ".claude.json"
 
 
-def get_manifest_path() -> Path:
-    """Get the path to the MCP daemons manifest file.
+def _url_host(host: str) -> str:
+    """The address to WRITE into an MCP config entry.
 
-    Returns:
-        Path to ~/.claude/mcp-daemons.json
+    A loopback literal becomes ``localhost`` so the entry reaches a daemon on
+    either address family; a non-loopback host passes through untouched,
+    because the ambiguity only exists for the local machine.
+
+    Until 2026-09-21 the literal was written as configured, because whether
+    Claude Code's own HTTP client walks address families was unestablished
+    (#209, then #258): if it resolved ``localhost`` to one address, setups that
+    worked could have stopped. Measured on Windows against a server bound to
+    one family only, with a real MCP handshake as the success test::
+
+        server ::1 only        url http://localhost:PORT/mcp  -> handshake from ::1
+        server ::1 only        url http://127.0.0.1:PORT/mcp  -> nothing reached it
+        server 127.0.0.1 only  url http://localhost:PORT/mcp  -> handshake from 127.0.0.1
+
+    ``getaddrinfo('localhost')`` returns ``::1`` first on that machine, so the
+    third case is the one that proves it: the first address was refused and the
+    client still connected on the second. It walks.
     """
-    return Path.home() / ".claude" / "mcp-daemons.json"
+    return "localhost" if host in ("127.0.0.1", "::1") else host
 
 
-def register_in_manifest(
-    name: str,
-    config_path: Path | str,
-    default_port: int = DEFAULT_PORT,
-    host: str = "127.0.0.1",
-    url_path: str = "/sse",
-) -> None:
-    """Register a daemon in the MCP daemons manifest.
-
-    Creates the manifest file if it does not exist. Upserts the entry
-    keyed by `name`, preserving all other entries.
-
-    Args:
-        name: Daemon name (used as the manifest key)
-        config_path: Path to the daemon's config file
-        default_port: Default port for the daemon (default: 8422)
-        host: Host the daemon listens on (default: 127.0.0.1)
-        url_path: URL path for the SSE endpoint (default: /sse)
-    """
-    manifest_path = get_manifest_path()
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-
-    manifest: dict = {}
-    if manifest_path.exists():
-        try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                manifest = json.load(f)
-        except json.JSONDecodeError:
-            manifest = {}
-
-    manifest[name] = {
-        "defaultPort": default_port,
-        "configPath": str(config_path),
-        "host": host,
-        "urlPath": url_path,
-    }
-
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-
-
-def deregister_from_manifest(name: str) -> None:
-    """Remove a daemon entry from the MCP daemons manifest.
-
-    Idempotent: silently returns if the manifest does not exist or the
-    entry is not found.  The manifest file is preserved even when empty.
-
-    Args:
-        name: Daemon name to remove
-    """
-    manifest_path = get_manifest_path()
-    if not manifest_path.exists():
-        return
-
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-    except json.JSONDecodeError:
-        return
-
-    if name not in manifest:
-        return
-
-    del manifest[name]
-
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-
-
-def configure_claude_code(port: int = DEFAULT_PORT) -> None:
-    """Configure Claude Code CLI to connect to the claude-jsonl-mcp SSE server.
-
-    Writes the SSE endpoint URL to ~/.claude.json under mcpServers.
-    Also registers the daemon in ~/.claude/mcp-daemons.json.
-
-    Args:
-        port: Port number for the SSE endpoint (default: 8422)
-    """
-    add_mcp_server(port=port)
-
-    config_path: Path | str = ""
-    if _get_config_file_path is not None:
-        try:
-            config_path = _get_config_file_path()
-        except Exception:
-            pass
-
-    register_in_manifest(
-        name=APP_NAME,
-        config_path=config_path,
-        default_port=port,
-    )
-
-
-def get_default_venv_path() -> Path:
-    """Get the default venv path based on platform.
-
-    Returns:
-        Path to the venv directory
-    """
+def get_claude_desktop_config_path() -> Path:
+    """Get platform-specific path to Claude Desktop config."""
     if sys.platform == "win32":
-        return Path(os.environ.get("LOCALAPPDATA", "")) / APP_NAME / "venv"
+        return Path.home() / "AppData" / "Roaming" / "Claude" / "claude_desktop_config.json"
     elif sys.platform == "darwin":
-        return Path.home() / ".local" / "share" / APP_NAME / "venv"
+        return Path.home() / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
     else:
-        # Linux/Unix - XDG data directory
-        xdg_data = os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
-        return Path(xdg_data) / APP_NAME / "venv"
+        # Linux - XDG config
+        xdg_config = Path.home() / ".config"
+        return xdg_config / "Claude" / "claude_desktop_config.json"
 
 
-def get_venv_python(venv_path: Path) -> Path:
-    """Get the Python executable path within a venv.
+def load_config(config_path: Path) -> dict[str, Any]:
+    """Load existing config or return empty structure.
 
-    Args:
-        venv_path: Path to the virtual environment
-
-    Returns:
-        Path to the Python executable
+    JSON files are UTF-8 per RFC 8259. Pass encoding explicitly so the
+    Windows default (cp1252) does not corrupt non-ASCII bytes from other
+    MCP servers' config entries (e.g., Unicode characters in tool names
+    or descriptions).
     """
-    if sys.platform == "win32":
-        return venv_path / "Scripts" / "python.exe"
-    else:
-        return venv_path / "bin" / "python"
-
-
-def validate_venv(venv_path: Path) -> bool:
-    """Validate that a venv exists and has the package installed.
-
-    Args:
-        venv_path: Path to the virtual environment
-
-    Returns:
-        True if venv is valid
-    """
-    python_exe = get_venv_python(venv_path)
-
-    if not python_exe.exists():
-        print(f"[ERROR] Python not found at: {python_exe}")
-        return False
-
-    # Check if package is installed
-    import subprocess
-    result = subprocess.run(
-        [str(python_exe), "-c", f"import {PACKAGE_NAME}"],
-        capture_output=True
-    )
-
-    if result.returncode != 0:
-        print(f"[ERROR] Package {PACKAGE_NAME} not installed in venv")
-        return False
-
-    return True
-
-
-def load_claude_config() -> dict:
-    """Load the Claude Code CLI config file.
-
-    Returns:
-        Config dictionary (empty dict if file doesn't exist)
-    """
-    config_path = get_claude_config_path()
-
-    if not config_path.exists():
-        return {}
-
-    try:
-        with open(config_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except json.JSONDecodeError as e:
-        print(f"[ERROR] Failed to parse {config_path}: {e}")
-        sys.exit(1)
-
-
-def save_claude_config(config: dict) -> None:
-    """Save the Claude Code CLI config file.
-
-    Args:
-        config: Config dictionary to save
-    """
-    config_path = get_claude_config_path()
-
-    # Create backup if file exists
     if config_path.exists():
-        backup_path = config_path.with_suffix(".json.bak")
-        import shutil
-        shutil.copy2(config_path, backup_path)
-        print(f"[OK] Backup created: {backup_path}")
-
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2)
-
-    print(f"[OK] Config saved: {config_path}")
+        try:
+            return json.loads(config_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            print(f"[WARN] Invalid JSON in {config_path}, starting fresh")
+            return {}
+    return {}
 
 
-def create_mcp_server_config(port: int = DEFAULT_PORT) -> dict:
-    """Create the MCP server configuration entry.
+def save_config(config_path: Path, config: dict[str, Any]) -> None:
+    """Save config with proper formatting (UTF-8 per RFC 8259)."""
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
-    The daemon service uses SSE (Server-Sent Events) transport over HTTP.
-    The daemon manages the server lifecycle automatically.
+
+def add_mcp_server(
+    config_path: Path,
+    port: int,
+    host: str = "127.0.0.1",
+    server_name: str | None = None,
+) -> dict[str, Any]:
+    """Add or update MCP server entry in config.
 
     Args:
-        port: Port number for the SSE endpoint (default: 8422)
+        config_path: Path to config file.
+        port: Server port.
+        host: Server host (default: 127.0.0.1).
+        server_name: Server name in config (default: APP_NAME).
 
     Returns:
-        MCP server configuration dictionary
+        Updated config dict.
     """
-    return {
-        "type": "sse",
-        "url": f"http://127.0.0.1:{port}/sse"
-    }
-
-
-def add_mcp_server(port: int = DEFAULT_PORT, venv_path: Path | None = None) -> None:
-    """Add the MCP server to Claude Code CLI config.
-
-    Args:
-        port: Port number for the SSE endpoint
-        venv_path: Optional path to virtual environment (for validation only)
-    """
-    # Validate venv if provided
-    if venv_path is not None and not validate_venv(venv_path):
-        print("\n[!] Please run the installer first to set up the virtual environment.")
-        sys.exit(1)
-
-    # Load existing config
-    config = load_claude_config()
+    config = load_config(config_path)
+    server_name = server_name or APP_NAME
 
     # Ensure mcpServers section exists
     if "mcpServers" not in config:
         config["mcpServers"] = {}
 
-    # Check if already configured
-    if APP_NAME in config["mcpServers"]:
-        print(f"[!] {APP_NAME} is already configured in Claude Code CLI")
-        print("    Use --remove first to update the configuration")
-        show_current_config()
+    # Add/update server entry for HTTP transport.
+    # A loopback literal becomes the `localhost` sentinel so the entry reaches a
+    # daemon on either address family: Claude Code's HTTP client walks them
+    # (measured 2026-09-21, #258). A non-loopback host passes through untouched.
+    config["mcpServers"][server_name] = {
+        "type": "http",
+        "url": f"http://{_url_host(host)}:{port}/mcp",
+    }
+
+    save_config(config_path, config)
+    return config
+
+
+def remove_mcp_server(
+    config_path: Path,
+    server_name: str | None = None,
+) -> dict[str, Any]:
+    """Remove MCP server entry from config.
+
+    Args:
+        config_path: Path to config file.
+        server_name: Server name to remove (default: APP_NAME).
+
+    Returns:
+        Updated config dict.
+    """
+    config = load_config(config_path)
+    server_name = server_name or APP_NAME
+
+    if "mcpServers" in config and server_name in config["mcpServers"]:
+        del config["mcpServers"][server_name]
+        # Clean up empty mcpServers section
+        if not config["mcpServers"]:
+            del config["mcpServers"]
+        save_config(config_path, config)
+        print(f"[OK] Removed {server_name} from {config_path}")
+    else:
+        print(f"[INFO] {server_name} not found in {config_path}")
+
+    return config
+
+
+def get_manifest_path() -> Path:
+    """Get path to MCP daemons manifest (~/.claude/mcp-daemons.json)."""
+    return Path.home() / ".claude" / "mcp-daemons.json"
+
+
+def register_in_manifest(
+    name: str,
+    config_path_pattern: str,
+    default_port: int,
+    host: str = "127.0.0.1",
+    url_path: str = "/mcp",
+    manifest_path: Path | None = None,
+) -> None:
+    """Register daemon MCP server in the port discovery manifest.
+
+    Creates or updates the manifest file used by the SessionStart hook
+    to auto-discover ports on session start.
+
+    Args:
+        name: Server name (must match mcpServers key in ~/.claude.json).
+        config_path_pattern: Path to daemon config.json (supports ~ and $VAR).
+        default_port: Fallback port if config is unreadable.
+        host: Host address (default: 127.0.0.1).
+        url_path: MCP endpoint path (default: /mcp).
+        manifest_path: Override manifest location (default: ~/.claude/mcp-daemons.json).
+    """
+    if manifest_path is None:
+        manifest_path = get_manifest_path()
+
+    # Load or create manifest
+    manifest: dict[str, Any] = {"$schema": "mcp-daemons-manifest-v1", "servers": []}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            pass
+
+    # Build entry
+    entry = {
+        "name": name,
+        "configPath": config_path_pattern,
+        "defaultPort": default_port,
+        "host": host,
+        "urlPath": url_path,
+        "type": "http",
+    }
+
+    # Replace existing entry with same name, or append
+    servers = manifest.get("servers", [])
+    servers = [s for s in servers if s.get("name") != name]
+    servers.append(entry)
+    manifest["servers"] = servers
+
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"[OK] Registered {name} in port discovery manifest: {manifest_path}")
+
+
+def deregister_from_manifest(
+    name: str,
+    manifest_path: Path | None = None,
+) -> None:
+    """Remove daemon MCP server from the port discovery manifest.
+
+    Args:
+        name: Server name to remove.
+        manifest_path: Override manifest location (default: ~/.claude/mcp-daemons.json).
+    """
+    if manifest_path is None:
+        manifest_path = get_manifest_path()
+
+    if not manifest_path.exists():
         return
 
-    # Add the MCP server config (SSE transport)
-    config["mcpServers"][APP_NAME] = create_mcp_server_config(port)
-
-    # Save config
-    save_claude_config(config)
-
-    print(f"\n[OK] {APP_NAME} configured successfully!")
-    print("\nConfiguration added:")
-    print(json.dumps(config["mcpServers"][APP_NAME], indent=2))
-    print("\nNote: The daemon service must be running for the MCP server to be available.")
-    print("Start the daemon with: claude-jsonl-mcp daemon start")
-    print("\nRestart Claude Code CLI to activate the MCP server.")
-
-
-def remove_mcp_server() -> None:
-    """Remove the MCP server from Claude Code CLI config."""
-    config = load_claude_config()
-
-    if "mcpServers" not in config or APP_NAME not in config["mcpServers"]:
-        print(f"[!] {APP_NAME} is not configured in Claude Code CLI")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
         return
 
-    # Remove the entry
-    del config["mcpServers"][APP_NAME]
+    servers = manifest.get("servers", [])
+    original_count = len(servers)
+    servers = [s for s in servers if s.get("name") != name]
+    manifest["servers"] = servers
 
-    # Save config
-    save_claude_config(config)
+    if len(servers) < original_count:
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        print(f"[OK] Deregistered {name} from port discovery manifest")
+    else:
+        print(f"[INFO] {name} not found in port discovery manifest")
 
-    print(f"[OK] {APP_NAME} removed from Claude Code CLI config")
-    print("Restart Claude Code CLI to complete removal.")
 
-
-def show_current_config() -> None:
-    """Show the current MCP server configuration."""
-    config = load_claude_config()
-
-    if "mcpServers" not in config or APP_NAME not in config["mcpServers"]:
-        print(f"[!] {APP_NAME} is not configured in Claude Code CLI")
+def show_config(config_path: Path) -> None:
+    """Display current config file contents."""
+    if not config_path.exists():
+        print(f"[INFO] Config file does not exist: {config_path}")
         return
 
-    print(f"\nCurrent {APP_NAME} configuration:")
-    print(json.dumps(config["mcpServers"][APP_NAME], indent=2))
+    config = load_config(config_path)
+    print(f"Config: {config_path}")
+    print("-" * 40)
+
+    if "mcpServers" in config:
+        print("MCP Servers:")
+        for name, entry in config["mcpServers"].items():
+            server_type = entry.get("type", "unknown")
+            if server_type in ("http", "streamable-http"):
+                url = entry.get("url", "N/A")
+                print(f"  {name}: {server_type} -> {url}")
+            else:
+                cmd = entry.get("command", "N/A")
+                print(f"  {name}: {server_type} -> {cmd}")
+    else:
+        print("No MCP servers configured")
+
+    print("-" * 40)
 
 
-def main():
-    """Main entry point."""
+def main() -> int:
+    """CLI entry point."""
+    import argparse
+
     parser = argparse.ArgumentParser(
-        description=f"Configure Claude Code CLI to use {APP_NAME}",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  %(prog)s              # Add config with auto-detected venv
-  %(prog)s --venv PATH  # Add config with specific venv path
-  %(prog)s --remove     # Remove config
-  %(prog)s --show       # Show current config
-"""
-    )
-
-    parser.add_argument(
-        "--venv",
-        type=Path,
-        help="Path to virtual environment (for validation only)"
+        description=f"Configure Claude Code CLI for {APP_NAME} MCP server"
     )
     parser.add_argument(
-        "--port",
+        "--port", "-p",
         type=int,
         default=DEFAULT_PORT,
-        help=f"Port for SSE endpoint (default: {DEFAULT_PORT})"
+        help=f"Server port (default: {DEFAULT_PORT})",
     )
     parser.add_argument(
-        "--remove",
-        action="store_true",
-        help="Remove MCP server from Claude Code CLI config"
+        "--host",
+        default="127.0.0.1",
+        help="Server host (default: 127.0.0.1)",
     )
     parser.add_argument(
-        "--show",
+        "--name",
+        default=APP_NAME,
+        help=f"Server name in config (default: {APP_NAME})",
+    )
+    parser.add_argument(
+        "--show", "-s",
         action="store_true",
-        help="Show current MCP server configuration"
+        help="Show current configuration",
+    )
+    parser.add_argument(
+        "--remove", "-r",
+        action="store_true",
+        help="Remove MCP server entry",
+    )
+    parser.add_argument(
+        "--desktop", "-d",
+        action="store_true",
+        help="Configure Claude Desktop instead of CLI",
     )
 
     args = parser.parse_args()
 
-    print(f"============================================")
-    print(f"  {APP_NAME} - Claude Code CLI Configuration")
-    print(f"============================================")
-    print()
-
-    if args.show:
-        show_current_config()
-    elif args.remove:
-        remove_mcp_server()
+    # Select config file
+    if args.desktop:
+        config_path = get_claude_desktop_config_path()
+        target_name = "Claude Desktop"
     else:
-        # Determine venv path for validation (optional)
-        venv_path = args.venv if args.venv else get_default_venv_path()
-        print(f"SSE endpoint: http://127.0.0.1:{args.port}/sse")
-        if venv_path.exists():
-            print(f"Venv found: {venv_path}")
-        print()
-        add_mcp_server(port=args.port, venv_path=venv_path if venv_path.exists() else None)
+        config_path = get_claude_cli_config_path()
+        target_name = "Claude Code CLI"
+
+    # Execute action
+    if args.show:
+        show_config(config_path)
+        return 0
+
+    if args.remove:
+        remove_mcp_server(config_path, args.name)
+        # Also deregister from port discovery manifest
+        if not args.desktop:
+            deregister_from_manifest(args.name)
+        return 0
+
+    # Default action: add/update
+    try:
+        add_mcp_server(
+            config_path,
+            port=args.port,
+            host=args.host,
+            server_name=args.name,
+        )
+        print(f"[OK] {target_name} configured: {config_path}")
+        print(f"     Server: {args.name}")
+        print(f"     URL: http://{_url_host(args.host)}:{args.port}/mcp")
+
+        # Register in port discovery manifest (CLI only, not Desktop)
+        if not args.desktop and CONFIG_PATH:
+            register_in_manifest(
+                name=args.name,
+                config_path_pattern=CONFIG_PATH,
+                default_port=DEFAULT_PORT,
+                host=args.host,
+            )
+
+        return 0
+    except Exception as e:
+        print(f"[ERROR] Failed to configure: {e}")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

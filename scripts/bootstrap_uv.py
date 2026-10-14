@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# [TEMPLATE:FILE id=01KR6N6EDBHRPNDXPSV7CNAK90]
 """Cross-platform uv bootstrap utility.
 
 Downloads and installs the uv package manager for Python.
@@ -10,14 +11,14 @@ Usage:
     python bootstrap_uv.py --target /path     # Install to specific directory
     python bootstrap_uv.py --check            # Check if uv is available
 
-Placeholders:
-    CLAUDE_JSONL_MCP      - app name (e.g., graphiti)
+Values: APP_NAME, PACKAGE_NAME, DEFAULT_PORT (and the rest of the canonical set) come from the adopter-owned template_values module.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,28 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Optional
+
+
+def _load_template_values():
+    """The adopter's values module, loaded BY PATH (src/<pkg>/template_values.py).
+
+    Scripts stay stdlib-only and never import the package; the values module has no
+    package imports of its own, so executing it by path is safe before anything is
+    installed."""
+    import importlib.util
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    hits = sorted(set(root.glob("src/*/template_values.py")) | set(root.glob("*/src/template_values.py")))
+    if len(hits) != 1:
+        raise SystemExit(f"[ERROR] expected exactly one template_values.py under {root}, found {len(hits)}")
+    spec = importlib.util.spec_from_file_location("template_values", hits[0])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_TEMPLATE_VALUES = _load_template_values()
+APP_NAME = _TEMPLATE_VALUES.APP_NAME
 
 # uv download URLs by platform
 UV_RELEASES_URL = "https://github.com/astral-sh/uv/releases/latest/download"
@@ -59,22 +82,22 @@ def get_default_install_dir(system_wide: bool = False) -> Path:
 
     if system_wide:
         if system == "Windows":
-            # System-wide: C:\ProgramData\claude-jsonl-mcp\uv
-            return Path(os.environ.get("PROGRAMDATA", "C:\\ProgramData")) / "claude-jsonl-mcp" / "uv"
+            # System-wide: C:\ProgramData\APP_NAME\uv
+            return Path(os.environ.get("PROGRAMDATA", "C:\\ProgramData")) / APP_NAME / "uv"
         elif system == "Darwin":
-            # System-wide: /Library/Application Support/claude-jsonl-mcp/uv
-            return Path("/Library/Application Support/claude-jsonl-mcp/uv")
+            # System-wide: /Library/Application Support/APP_NAME/uv
+            return Path(f"/Library/Application Support/{APP_NAME}/uv")
         else:
-            # Linux system-wide: /opt/claude-jsonl-mcp/uv
-            return Path("/opt/claude-jsonl-mcp/uv")
+            # Linux system-wide: /opt/APP_NAME/uv
+            return Path(f"/opt/{APP_NAME}/uv")
     else:
         # User-local installation
         if system == "Windows":
-            return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "claude-jsonl-mcp" / "uv"
+            return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / APP_NAME / "uv"
         elif system == "Darwin":
-            return Path.home() / ".local" / "share" / "claude-jsonl-mcp" / "uv"
+            return Path.home() / ".local" / "share" / APP_NAME / "uv"
         else:
-            return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "claude-jsonl-mcp" / "uv"
+            return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / APP_NAME / "uv"
 
 
 def get_uv_executable(install_dir: Path) -> Path:
@@ -86,10 +109,7 @@ def get_uv_executable(install_dir: Path) -> Path:
 
 
 def check_uv_available(install_dir: Optional[Path] = None) -> tuple[bool, Optional[Path]]:
-    """Check if uv is available in application-owned locations.
-
-    Only checks the application's own install directories, not PATH or
-    other system locations, to ensure the installer is self-sufficient.
+    """Check if uv is available.
 
     Returns:
         Tuple of (available, path_to_uv)
@@ -100,13 +120,19 @@ def check_uv_available(install_dir: Optional[Path] = None) -> tuple[bool, Option
         if uv_path.exists():
             return True, uv_path
 
-    # Check application's own locations only - do NOT use uv from PATH
-    app_locations = [
+    # Check in PATH
+    uv_in_path = shutil.which("uv")
+    if uv_in_path:
+        return True, Path(uv_in_path)
+
+    # Check common locations
+    common_locations = [
         get_default_install_dir(system_wide=True),
         get_default_install_dir(system_wide=False),
+        Path.home() / ".cargo" / "bin",  # Rust install location
     ]
 
-    for location in app_locations:
+    for location in common_locations:
         uv_path = get_uv_executable(location)
         if uv_path.exists():
             return True, uv_path
@@ -280,18 +306,7 @@ def pip_install_with_uv(
     result = subprocess.run(cmd, capture_output=True, text=True)
 
     if result.returncode != 0:
-        # Fallback to pip
-        if verbose:
-            print(f"uv pip install failed, falling back to pip: {result.stderr.strip()}")
-        pip_cmd = [str(python_path) if python_path else sys.executable, "-m", "pip", "install"]
-        pip_cmd.extend(packages)
-        if quiet:
-            pip_cmd.append("--quiet")
-        pip_result = subprocess.run(pip_cmd, capture_output=True, text=True)
-        if pip_result.returncode != 0:
-            raise RuntimeError(
-                f"Failed to install packages (uv: {result.stderr.strip()}; pip: {pip_result.stderr.strip()})"
-            )
+        raise RuntimeError(f"Failed to install packages: {result.stderr}")
 
     if verbose:
         print(f"Installed: {', '.join(packages)}")

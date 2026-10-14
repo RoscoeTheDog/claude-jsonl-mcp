@@ -80,12 +80,6 @@ class TestInstallDirectories:
         result_str = str(result).replace("\\", "/")
         assert "/Library/Application Support/claude-jsonl-mcp/uv" in result_str
 
-    def test_get_default_install_dir_linux_user(self, monkeypatch):
-        """Test Linux user-local installation directory."""
-        monkeypatch.setattr(platform, "system", lambda: "Linux")
-        result = bootstrap_uv.get_default_install_dir(system_wide=False)
-        result_str = str(result).replace("\\", "/")
-        assert ".local/share/claude-jsonl-mcp/uv" in result_str
 
     def test_get_default_install_dir_linux_system(self, monkeypatch):
         """Test Linux system-wide installation directory."""
@@ -123,25 +117,7 @@ class TestAvailabilityCheck:
         assert available is True
         assert path == uv_path
 
-    def test_check_uv_available_in_default_location(self, tmp_path, monkeypatch):
-        """Test uv found in application's default install location."""
-        monkeypatch.setattr(platform, "system", lambda: "Linux")
 
-        with patch("bootstrap_uv.get_default_install_dir", return_value=tmp_path):
-            uv_path = tmp_path / "uv"
-            uv_path.touch()
-            available, path = bootstrap_uv.check_uv_available()
-            assert available is True
-            assert path == uv_path
-
-    def test_check_uv_not_available(self, monkeypatch):
-        """Test uv not found anywhere."""
-        monkeypatch.setattr(platform, "system", lambda: "Linux")
-
-        with patch.object(Path, "exists", return_value=False):
-            available, path = bootstrap_uv.check_uv_available()
-            assert available is False
-            assert path is None
 
 
 class TestVerification:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Claude JSONL MCP Uninstaller - Vanilla Python (stdlib only).
+# [TEMPLATE:FILE id=01KR6N6EFB22XE5A3EQ2335SPC]
+"""Uninstaller - Vanilla Python (stdlib only).
 
 This uninstaller uses ONLY Python standard library modules so it can run
 on any system with Python 3.10+ installed.
@@ -19,6 +20,8 @@ Exit codes:
 
 Logging:
     Debug logs are written to uninstaller.log in the script directory.
+
+Values: APP_NAME, PACKAGE_NAME, DEFAULT_PORT (and the rest of the canonical set) come from the adopter-owned template_values module.
 """
 from __future__ import annotations
 
@@ -34,7 +37,64 @@ import sys
 import time
 import traceback
 from pathlib import Path
-from typing import List, Optional
+
+
+def _load_template_values():
+    """The adopter's values module, loaded BY PATH (src/<pkg>/template_values.py).
+
+    Scripts stay stdlib-only and never import the package; the values module has no
+    package imports of its own, so executing it by path is safe before anything is
+    installed."""
+    import importlib.util
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    hits = sorted(set(root.glob("src/*/template_values.py")) | set(root.glob("*/src/template_values.py")))
+    if len(hits) != 1:
+        raise SystemExit(f"[ERROR] expected exactly one template_values.py under {root}, found {len(hits)}")
+    spec = importlib.util.spec_from_file_location("template_values", hits[0])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_TEMPLATE_VALUES = _load_template_values()
+APP_NAME = _TEMPLATE_VALUES.APP_NAME
+PACKAGE_NAME = _TEMPLATE_VALUES.PACKAGE_NAME
+
+
+def _load_log_redactor(root):
+    """The adopter's log redaction filter, loaded BY PATH like the values module.
+
+    log_redaction.py and content_scanner.py are stdlib-only precisely so the uninstaller can
+    load them without the package. Returns a logging.Filter; raises, naming what is
+    missing, when either file is absent or the redactor fails its self-test."""
+    import importlib.util
+
+    def _find(patterns, what):
+        for pattern in patterns:
+            hits = sorted(root.glob(pattern))
+            if hits:
+                return hits[0]
+        error = FileNotFoundError(f"no {what} under {root} (looked for {', '.join(patterns)})")
+        error.missing, error.expected = what, "; ".join(str(root / p) for p in patterns)
+        raise error
+
+    def _load(name, path):
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # dataclasses resolve their module through sys.modules
+        spec.loader.exec_module(module)
+        return module
+
+    scanner = _load("_uninstaller_content_scanner", _find((
+        "src/*/security/common/content_scanner.py", "src/*/security/content_scanner.py",
+        "*/src/security/common/content_scanner.py", "*/src/security/content_scanner.py",
+    ), "content_scanner.py"))
+    redaction = _load("_uninstaller_log_redaction", _find((
+        "src/*/observability/log_redaction.py", "*/src/observability/log_redaction.py",
+    ), "log_redaction.py"))
+    return redaction.RedactingFilter(redaction.load_redactor(scanner))
+
 
 # ============================================================
 # LOGGING SETUP
@@ -44,18 +104,46 @@ from typing import List, Optional
 _script_dir = Path(__file__).parent.resolve()
 _log_file = _script_dir / "uninstaller.log"
 
-# Configure file handler
-_file_handler = logging.FileHandler(_log_file, mode='a', encoding='utf-8')
-_file_handler.setLevel(logging.DEBUG)
-_file_handler.setFormatter(logging.Formatter(
-    '%(asctime)s | %(levelname)-8s | %(funcName)s:%(lineno)d | %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-))
-
 # Create logger
 logger = logging.getLogger('uninstaller')
 logger.setLevel(logging.DEBUG)
-logger.addHandler(_file_handler)
+
+# The log is written ONLY through the redaction filter (the uninstaller runs elevated and
+# may echo configuration). Without it, the log holds ONE line -- the REDACTION_UNAVAILABLE
+# event (log_redaction.py), naming what is missing and where it was expected and nothing
+# else, so it needs no redaction -- and nothing after it. Fail safe, and say so, loudly.
+_root = Path(__file__).resolve().parents[1]
+try:
+    _redacting_filter = _load_log_redactor(_root)
+except Exception as _exc:
+    _file_handler = None
+    # No handler would send every warning to logging.lastResort on stderr, printing the
+    # catch-all's traceback twice; the console already gets the [WARN] below and print_exc.
+    logger.addHandler(logging.NullHandler())
+    try:  # inline, not via log_redaction.py: that may be the file that is missing
+        with open(_log_file, "a", encoding="utf-8") as _event_file:
+            _event_file.write("{0} | CRITICAL | REDACTION_UNAVAILABLE missing={1} expected={2}\n".format(
+                time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                getattr(_exc, "missing", f"a loadable log redactor ({type(_exc).__name__})"),
+                getattr(_exc, "expected", "") or _root))
+    except OSError:
+        pass
+    _reason = f"{type(_exc).__name__}: {_exc}".encode("ascii", "backslashreplace").decode("ascii")
+    print(f"[WARN] uninstaller.log holds only a REDACTION_UNAVAILABLE line: log redaction is unavailable ({_reason}). "
+          f"Copy the canonical content_scanner.py to src/{PACKAGE_NAME}/security/common/ so the log "
+          "can be redacted; nothing is logged to disk unredacted.", file=sys.stderr)
+else:
+    # Configure file handler
+    _file_handler = logging.FileHandler(_log_file, mode='a', encoding='utf-8')
+    _file_handler.setLevel(logging.DEBUG)
+    _formatter = logging.Formatter(
+        '%(asctime)s | %(levelname)-8s | %(funcName)s:%(lineno)d | %(message)s',
+        datefmt='%Y-%m-%dT%H:%M:%SZ'
+    )
+    _formatter.converter = time.gmtime  # UTC, like the event line (daemon-service P10)
+    _file_handler.setFormatter(_formatter)
+    _file_handler.addFilter(_redacting_filter)
+    logger.addHandler(_file_handler)
 
 # Log session start
 logger.info("=" * 60)
@@ -69,9 +157,7 @@ logger.info("=" * 60)
 # ============================================================
 # APPLICATION CONSTANTS
 # ============================================================
-APP_NAME = "claude-jsonl-mcp"
 SERVICE_NAME = f"{APP_NAME}-daemon"
-PACKAGE_NAME = "claude_jsonl_mcp"
 
 # ============================================================
 # Console Output (ANSI colors for terminals)
@@ -207,7 +293,7 @@ def _stop_server_processes(timeout: int = 15) -> bool:
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
              "Get-Process python -ErrorAction SilentlyContinue | "
-             "Where-Object { $_.Path -like '*claude-jsonl-mcp*' } | "
+             f"Where-Object {{ $_.Path -like '*{APP_NAME}*' }} | "
              "Select-Object -ExpandProperty Id"],
             capture_output=True, text=True, timeout=10,
         )
@@ -421,37 +507,28 @@ def remove_from_claude_cli() -> None:
         print_warn(f"Could not update Claude config: {e}")
 
 
-def remove_from_manifest() -> None:
-    """Remove the daemon entry from ~/.claude/mcp-daemons.json manifest."""
-    print_info("Removing from MCP daemons manifest...")
-
+def deregister_from_manifest() -> None:
+    """Remove the MCP server from the port discovery manifest."""
+    print_info("Removing from port discovery manifest...")
     manifest_path = Path.home() / ".claude" / "mcp-daemons.json"
     if not manifest_path.exists():
-        print_info("Manifest not found, nothing to remove")
+        print_info("Manifest not found")
         return
-
     try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-    except json.JSONDecodeError:
-        print_warn("Could not parse manifest file")
-        return
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        servers = manifest.get("servers", [])
+        original_count = len(servers)
+        servers = [s for s in servers if s.get("name") != APP_NAME]
+        manifest["servers"] = servers
+        if len(servers) < original_count:
+            manifest_path.write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+            )
+            print_ok("Removed from port discovery manifest")
+        else:
+            print_info("Not found in port discovery manifest")
     except Exception as e:
-        print_warn(f"Could not read manifest: {e}")
-        return
-
-    if APP_NAME not in manifest:
-        print_info("Not found in manifest")
-        return
-
-    del manifest[APP_NAME]
-
-    try:
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
-        print_ok("Removed from manifest")
-    except Exception as e:
-        print_warn(f"Could not write manifest: {e}")
+        print_warn(f"Could not update manifest: {e}")
 
 
 def remove_directory(path: Path, description: str) -> None:
@@ -489,8 +566,8 @@ def run_uninstall(
 
     # Show what will be removed
     print(f"\n{Colors.BOLD}This will remove:{Colors.RESET}")
-    print(f"  - Service registration")
-    print(f"  - Claude Code CLI configuration")
+    print("  - Service registration")
+    print("  - Claude Code CLI configuration")
     if remove_all:
         print(f"  - User data: {paths['user_dir']}")
         print(f"  - Logs: {paths['logs_dir']}")
@@ -509,7 +586,7 @@ def run_uninstall(
             print(f"\n\n{Colors.YELLOW}Uninstallation cancelled{Colors.RESET}")
             return 130
 
-    steps_total = 4 + (1 if remove_all else 0) + (1 if remove_system else 0)
+    steps_total = 3 + (1 if remove_all else 0) + (1 if remove_system else 0)
     step_num = 0
 
     # Step 1: Stop service
@@ -527,13 +604,9 @@ def run_uninstall(
     step_num += 1
     print_step(step_num, steps_total, "Removing CLI configuration")
     remove_from_claude_cli()
+    deregister_from_manifest()
 
-    # Step 4: Remove from MCP daemons manifest
-    step_num += 1
-    print_step(step_num, steps_total, "Removing manifest registration")
-    remove_from_manifest()
-
-    # Step 5: Remove user data (if --all)
+    # Step 4: Remove user data (if --all)
     if remove_all:
         step_num += 1
         print_step(step_num, steps_total, "Removing user data")
@@ -640,7 +713,10 @@ Examples:
         # Catch-all for any unhandled exceptions
         logger.exception(f"Unhandled exception in main: {e}")
         print(f"\n{Colors.RED}Unexpected error: {e}{Colors.RESET}")
-        print(f"\nSee {_log_file} for details.")
+        if _file_handler is not None:
+            print(f"\nSee {_log_file} for details.")
+        else:  # redaction unavailable: nothing after the event line went to the log
+            print(f"\nDetails: the traceback below (not logged to {_log_file.name}: log redaction is unavailable).")
         traceback.print_exc()
         exit_code = 1
 

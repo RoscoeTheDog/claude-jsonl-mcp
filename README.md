@@ -47,7 +47,7 @@ The final status is resolved by combining all three layers, with Layer 3 taking 
 
 ## Configuration
 
-Configuration is loaded from `~/.claude-jsonl-mcp/config.json` with environment variable overrides.
+Configuration is loaded from `config.json` in the platform config directory (Windows: `%LOCALAPPDATA%\claude-jsonl-mcp\config\config.json`). Environment variables do not override it: edit the file, or use `claude-jsonl-mcp config edit`.
 
 ### Configuration Fields
 
@@ -62,7 +62,7 @@ Configuration is loaded from `~/.claude-jsonl-mcp/config.json` with environment 
     "enabled": true,
     "host": "127.0.0.1",
     "port": 8422,
-    "transport": "sse",
+    "transport": "streamable-http",
     "log_level": "DEBUG",
     "config_poll_seconds": 3,
     "session_poll_seconds": 3,
@@ -89,21 +89,6 @@ Configuration is loaded from `~/.claude-jsonl-mcp/config.json` with environment 
 - **receiver_host** (default: 127.0.0.1): gRPC bind address for OTel receiver
 - **receiver_port** (default: 4317): gRPC bind port (standard OTLP)
 - **protocol** (default: grpc): Protocol type (currently only 'grpc' supported)
-
-### Environment Variable Overrides
-
-Use the pattern `CLAUDE_JSONL_<SECTION>__<FIELD>` to override configuration:
-
-```bash
-# Override idle threshold to 60 seconds
-CLAUDE_JSONL_SERVER__IDLE_THRESHOLD_SECONDS=60
-
-# Enable OTel receiver
-CLAUDE_JSONL_OTEL__ENABLED=true
-
-# Override daemon port
-CLAUDE_JSONL_DAEMON__PORT=9000
-```
 
 ## Hook Installation
 
@@ -201,7 +186,7 @@ pip install -e .
 
 ## Usage
 
-The server runs as a Windows service and communicates via SSE transport on port 8422 (configurable).
+The server runs as a Windows service and serves MCP over streamable-HTTP at `http://127.0.0.1:8422/mcp` (port configurable). Installs before 0.5 used SSE at `/sse`; the setup wizard rewrites an old `"transport": "sse"` config value and the Claude Code registration on reinstall.
 
 ### Available Tools
 

@@ -1,6 +1,6 @@
 # ADR-008: Dynamic Port Fallback
 
-**Status**: Accepted
+**Status**: Superseded (2026-10-14) by the daemon-service 8.0.0 adoption: the server snippet's readiness gate refuses an occupied port with exit 48 and the dispatcher's backoff restarts it; clients are registered at a fixed port.
 **Date**: 2026-02
 
 ## Decision

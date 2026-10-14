@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-import claude_jsonl_mcp.server as srv
+import claude_jsonl_mcp.tools as srv
 from claude_jsonl_mcp.activity_tracker import SessionActivityTracker
 from claude_jsonl_mcp.session_reader import dict_to_parsed_message
 

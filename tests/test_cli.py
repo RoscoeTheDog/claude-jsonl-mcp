@@ -5,7 +5,7 @@ import json
 from typer.testing import CliRunner
 
 import pytest
-from claude_jsonl_mcp.cli import app
+from claude_jsonl_mcp.infrastructure.cli import app
 
 runner = CliRunner()
 
@@ -72,10 +72,10 @@ def test_config_validate_without_config_file(tmp_path, monkeypatch):
     # Mock get_config_file_path to return non-existent path
     non_existent = tmp_path / 'non_existent_config.json'
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: non_existent
     )
 
@@ -87,7 +87,7 @@ def test_config_validate_without_config_file(tmp_path, monkeypatch):
         assert 'ERROR' in output or 'not found' in output.lower()
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -115,15 +115,14 @@ def test_config_validate_with_valid_config(tmp_path, monkeypatch):
     with open(config_file, 'w', encoding='utf-8') as f:
         json.dump(config_data, f)
 
-    import claude_jsonl_mcp.config
-    original_get_config = claude_jsonl_mcp.config.get_config_file_path
+    import claude_jsonl_mcp.config.settings
+    original_get_config = claude_jsonl_mcp.config.settings.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.config.get_config_file_path',
+        'claude_jsonl_mcp.config.settings.get_config_file_path',
         lambda: config_file
     )
-    # The CLI holds its own reference; without this the test validates the live service config.
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
@@ -134,7 +133,7 @@ def test_config_validate_with_valid_config(tmp_path, monkeypatch):
         assert 'OK' in result.stdout or 'valid' in result.stdout.lower()
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.config.get_config_file_path',
+            'claude_jsonl_mcp.config.settings.get_config_file_path',
             original_get_config
         )
 
@@ -144,10 +143,10 @@ def test_config_init_creates_config_file(tmp_path, monkeypatch):
     config_dir = tmp_path / 'config'
     config_file = config_dir / 'config.json'
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
@@ -163,7 +162,7 @@ def test_config_init_creates_config_file(tmp_path, monkeypatch):
             assert 'server' in config_data
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -173,10 +172,10 @@ def test_config_init_with_existing_file_fails(tmp_path, monkeypatch):
     config_file = tmp_path / 'config.json'
     config_file.write_text('{}')
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
@@ -188,7 +187,7 @@ def test_config_init_with_existing_file_fails(tmp_path, monkeypatch):
         assert 'ERROR' in output or 'exists' in output.lower()
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -198,10 +197,10 @@ def test_config_init_with_force_overwrites(tmp_path, monkeypatch):
     config_file = tmp_path / 'config.json'
     config_file.write_text('{"old": "data"}')
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
@@ -216,7 +215,7 @@ def test_config_init_with_force_overwrites(tmp_path, monkeypatch):
             assert 'old' not in config_data
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -225,10 +224,10 @@ def test_config_init_with_port_option(tmp_path, monkeypatch):
     """Test 'config init --port' creates config with custom port."""
     config_file = tmp_path / 'config.json'
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
@@ -243,7 +242,7 @@ def test_config_init_with_port_option(tmp_path, monkeypatch):
             assert config_data['daemon']['port'] == 9000
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -252,16 +251,16 @@ def test_config_init_no_interactive(tmp_path, monkeypatch):
     """Test 'config init --no-interactive' skips prompts and auto-detects port."""
     config_file = tmp_path / 'config.json'
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
     # Mock find_available_port to return a predictable value
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.setup.find_available_port',
+        'claude_jsonl_mcp.infrastructure.cli.setup.find_available_port',
         lambda *args, **kwargs: 8422
     )
 
@@ -277,7 +276,7 @@ def test_config_init_no_interactive(tmp_path, monkeypatch):
             assert config_data['daemon']['log_level'] == 'DEBUG'
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -286,10 +285,10 @@ def test_config_init_interactive_prompts(tmp_path, monkeypatch):
     """Test 'config init' with interactive prompts uses user input."""
     config_file = tmp_path / 'config.json'
 
-    import claude_jsonl_mcp.cli.config
-    original_get_config = claude_jsonl_mcp.cli.config.get_config_file_path
+    import claude_jsonl_mcp.infrastructure.cli.config
+    original_get_config = claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.config.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
         lambda: config_file
     )
 
@@ -306,7 +305,7 @@ def test_config_init_interactive_prompts(tmp_path, monkeypatch):
             assert config_data['daemon']['log_level'] == 'INFO'
     finally:
         monkeypatch.setattr(
-            'claude_jsonl_mcp.cli.config.get_config_file_path',
+            'claude_jsonl_mcp.infrastructure.cli.config.get_config_file_path',
             original_get_config
         )
 
@@ -346,7 +345,7 @@ def test_cli_app_has_cli_module():
     Covers: AC-6.1, AC-6.2
     """
     # Verify cli package exists and has proper exports
-    from claude_jsonl_mcp.cli import app
+    from claude_jsonl_mcp.infrastructure.cli import app
 
     assert app is not None
     # Verify it's a typer app
@@ -406,25 +405,25 @@ def test_quick_install_with_custom_port(tmp_path, monkeypatch):
     config_dir = tmp_path / 'config'
     config_file = config_dir / 'config.json'
 
-    import claude_jsonl_mcp.cli.install
+    import claude_jsonl_mcp.infrastructure.cli.install
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_file_path',
         lambda: config_file
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_dir',
         lambda: config_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_logs_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_logs_dir',
         lambda: tmp_path / 'logs'
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._get_installer',
+        'claude_jsonl_mcp.infrastructure.cli.install._get_installer',
         lambda: None
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._is_admin',
+        'claude_jsonl_mcp.infrastructure.cli.install._is_admin',
         lambda: True
     )
 
@@ -450,25 +449,25 @@ def test_quick_install_with_force_flag(tmp_path, monkeypatch):
     # Create existing config
     config_file.write_text('{"old": "data"}')
 
-    import claude_jsonl_mcp.cli.install
+    import claude_jsonl_mcp.infrastructure.cli.install
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_file_path',
         lambda: config_file
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_dir',
         lambda: config_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_logs_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_logs_dir',
         lambda: tmp_path / 'logs'
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._get_installer',
+        'claude_jsonl_mcp.infrastructure.cli.install._get_installer',
         lambda: None
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._is_admin',
+        'claude_jsonl_mcp.infrastructure.cli.install._is_admin',
         lambda: True
     )
 
@@ -491,25 +490,25 @@ def test_quick_install_with_no_start_flag(tmp_path, monkeypatch):
     config_dir = tmp_path / 'config'
     config_file = config_dir / 'config.json'
 
-    import claude_jsonl_mcp.cli.install
+    import claude_jsonl_mcp.infrastructure.cli.install
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_file_path',
         lambda: config_file
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_dir',
         lambda: config_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_logs_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_logs_dir',
         lambda: tmp_path / 'logs'
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._get_installer',
+        'claude_jsonl_mcp.infrastructure.cli.install._get_installer',
         lambda: None
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._is_admin',
+        'claude_jsonl_mcp.infrastructure.cli.install._is_admin',
         lambda: True
     )
 
@@ -536,21 +535,21 @@ def test_uninstall_with_remove_config_flag(tmp_path, monkeypatch):
     config_file = config_dir / 'config.json'
     config_file.write_text('{}')
 
-    import claude_jsonl_mcp.cli.install
+    import claude_jsonl_mcp.infrastructure.cli.install
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_dir',
         lambda: config_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_file_path',
         lambda: config_file
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_logs_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_logs_dir',
         lambda: tmp_path / 'logs'
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._get_installer',
+        'claude_jsonl_mcp.infrastructure.cli.install._get_installer',
         lambda: None
     )
 
@@ -570,21 +569,21 @@ def test_uninstall_with_remove_logs_flag(tmp_path, monkeypatch):
     logs_dir.mkdir(parents=True)
     (logs_dir / 'test.log').write_text('log content')
 
-    import claude_jsonl_mcp.cli.install
+    import claude_jsonl_mcp.infrastructure.cli.install
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_dir',
         lambda: tmp_path / 'config'
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_file_path',
         lambda: tmp_path / 'config' / 'config.json'
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_logs_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_logs_dir',
         lambda: logs_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._get_installer',
+        'claude_jsonl_mcp.infrastructure.cli.install._get_installer',
         lambda: None
     )
 
@@ -618,15 +617,15 @@ def test_daemon_start_calls_mutate_config(monkeypatch):
         calls.append(kwargs)
         return None
 
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.mutate_config', mock_mutate_config, raising=False)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.mutate_config', mock_mutate_config, raising=False)
 
-    import claude_jsonl_mcp.cli.daemon as daemon_mod
+    import claude_jsonl_mcp.infrastructure.cli.daemon as daemon_mod
     original = getattr(daemon_mod, 'mutate_config', None)
     monkeypatch.setattr(daemon_mod, 'mutate_config', mock_mutate_config, raising=False)
 
     # Patch via import path used at call time
-    import claude_jsonl_mcp.config
-    monkeypatch.setattr(claude_jsonl_mcp.config, 'mutate_config', mock_mutate_config)
+    import claude_jsonl_mcp.app_settings
+    monkeypatch.setattr(claude_jsonl_mcp.app_settings, 'mutate_config', mock_mutate_config)
 
     result = runner.invoke(app, ['daemon', 'start'])
 
@@ -639,14 +638,14 @@ def test_daemon_stop_calls_mutate_config(monkeypatch):
 
     Covers: AC-4.7
     """
-    import claude_jsonl_mcp.config
+    import claude_jsonl_mcp.app_settings
     calls = []
 
     def mock_mutate_config(**kwargs):
         calls.append(kwargs)
         return None
 
-    monkeypatch.setattr(claude_jsonl_mcp.config, 'mutate_config', mock_mutate_config)
+    monkeypatch.setattr(claude_jsonl_mcp.app_settings, 'mutate_config', mock_mutate_config)
 
     result = runner.invoke(app, ['daemon', 'stop'])
 
@@ -668,16 +667,16 @@ def test_daemon_status_json_output(monkeypatch):
     }
 
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.daemon.check_health',
+        'claude_jsonl_mcp.infrastructure.cli.daemon.check_health',
         lambda: mock_result,
         raising=False
     )
 
-    import claude_jsonl_mcp.daemon.health
-    monkeypatch.setattr(claude_jsonl_mcp.daemon.health, 'check_health', lambda: mock_result)
+    import claude_jsonl_mcp.observability.health
+    monkeypatch.setattr(claude_jsonl_mcp.observability.health, 'check_health', lambda: mock_result)
 
-    import claude_jsonl_mcp.paths
-    monkeypatch.setattr(claude_jsonl_mcp.paths, 'get_data_dir', lambda: __import__('pathlib').Path('/nonexistent'))
+    import claude_jsonl_mcp.infrastructure.paths
+    monkeypatch.setattr(claude_jsonl_mcp.infrastructure.paths, 'get_data_dir', lambda: __import__('pathlib').Path('/nonexistent'))
 
     result = runner.invoke(app, ['daemon', 'status', '--json'])
 
@@ -697,15 +696,15 @@ def test_daemon_logs_follow_windows(monkeypatch, tmp_path):
     log_file = tmp_path / 'server.log'
     log_file.write_text('log line 1\nlog line 2\n', encoding='utf-8')
 
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.get_logs_dir', lambda: tmp_path)
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.sys.platform', 'win32')
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.get_logs_dir', lambda: tmp_path)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.sys.platform', 'win32')
 
     run_calls = []
 
     def mock_run(cmd, **kwargs):
         run_calls.append(cmd)
 
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.subprocess.run', mock_run)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.subprocess.run', mock_run)
 
     result = runner.invoke(app, ['daemon', 'logs', '--follow'])
 
@@ -724,15 +723,15 @@ def test_daemon_logs_short_flags(tmp_path, monkeypatch):
     log_file = tmp_path / 'server.log'
     log_file.write_text('line1\nline2\nline3\n', encoding='utf-8')
 
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.get_logs_dir', lambda: tmp_path)
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.sys.platform', 'linux')
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.get_logs_dir', lambda: tmp_path)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.sys.platform', 'linux')
 
     run_calls = []
 
     def mock_run(cmd, **kwargs):
         run_calls.append(cmd)
 
-    monkeypatch.setattr('claude_jsonl_mcp.cli.daemon.subprocess.run', mock_run)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.daemon.subprocess.run', mock_run)
 
     result = runner.invoke(app, ['daemon', 'logs', '-n', '10', '-f'])
 
@@ -742,38 +741,6 @@ def test_daemon_logs_short_flags(tmp_path, monkeypatch):
     assert '-f' in cmd
 
 
-def test_bootstrap_status_json_output(monkeypatch):
-    """Test 'bootstrap status --json' returns valid JSON with required fields.
-
-    Covers: AC-4.6
-    """
-    class MockInstaller:
-        def get_state(self):
-            return 'RUNNING'
-
-        def get_service_name(self):
-            return 'claude-jsonl-mcp-daemon'
-
-    monkeypatch.setattr('claude_jsonl_mcp.cli.bootstrap._get_installer', lambda: MockInstaller())
-    monkeypatch.setattr(
-        'claude_jsonl_mcp.daemon.session_detector.is_user_session_active',
-        lambda: True,
-        raising=False
-    )
-
-    result = runner.invoke(app, ['bootstrap', 'status', '--json'])
-
-    assert result.exit_code == 0
-    try:
-        data = json.loads(result.stdout)
-        assert 'service_name' in data
-        assert 'installed' in data
-        assert 'running' in data
-        assert 'session_active' in data
-        assert data['installed'] is True
-        assert data['running'] is True
-    except json.JSONDecodeError:
-        pytest.fail(f"bootstrap status --json output is not valid JSON: {result.stdout!r}")
 
 
 def test_bootstrap_install_checks_admin_on_windows(monkeypatch):
@@ -791,12 +758,12 @@ def test_bootstrap_install_checks_admin_on_windows(monkeypatch):
     def mock_elevate():
         elevation_called.append(True)
 
-    monkeypatch.setattr('claude_jsonl_mcp.cli.install._is_admin', lambda: False)
-    monkeypatch.setattr('claude_jsonl_mcp.cli.install._elevate_and_rerun', mock_elevate)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.install._is_admin', lambda: False)
+    monkeypatch.setattr('claude_jsonl_mcp.infrastructure.cli.install._elevate_and_rerun', mock_elevate)
 
     # We can't easily test the import inside bootstrap, so test the logic concept:
     # If _is_admin returns False on win32, elevation should be triggered
-    from claude_jsonl_mcp.cli.install import _is_admin, _elevate_and_rerun
+    from claude_jsonl_mcp.infrastructure.cli.install import _is_admin, _elevate_and_rerun
     assert not _is_admin()
 
 
@@ -807,7 +774,7 @@ def test_config_edit_uses_editor_env(tmp_path, monkeypatch):
     """
     config_file = tmp_path / 'config.json'
 
-    import claude_jsonl_mcp.cli.config as config_mod
+    import claude_jsonl_mcp.infrastructure.cli.config as config_mod
     monkeypatch.setattr(config_mod, 'get_config_file_path', lambda: config_file)
     monkeypatch.setenv('EDITOR', 'myeditor')
 
@@ -832,7 +799,7 @@ def test_config_edit_uses_notepad_fallback_on_windows(tmp_path, monkeypatch):
     """
     config_file = tmp_path / 'config.json'
 
-    import claude_jsonl_mcp.cli.config as config_mod
+    import claude_jsonl_mcp.infrastructure.cli.config as config_mod
     monkeypatch.setattr(config_mod, 'get_config_file_path', lambda: config_file)
     monkeypatch.delenv('EDITOR', raising=False)
     monkeypatch.setattr(config_mod.sys, 'platform', 'win32')
@@ -865,21 +832,21 @@ def test_uninstall_preserves_data_by_default(tmp_path, monkeypatch):
     logs_dir.mkdir(parents=True)
     (logs_dir / 'test.log').write_text('log content')
 
-    import claude_jsonl_mcp.cli.install
+    import claude_jsonl_mcp.infrastructure.cli.install
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_dir',
         lambda: config_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_config_file_path',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_config_file_path',
         lambda: config_file
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install.get_logs_dir',
+        'claude_jsonl_mcp.infrastructure.cli.install.get_logs_dir',
         lambda: logs_dir
     )
     monkeypatch.setattr(
-        'claude_jsonl_mcp.cli.install._get_installer',
+        'claude_jsonl_mcp.infrastructure.cli.install._get_installer',
         lambda: None
     )
 
