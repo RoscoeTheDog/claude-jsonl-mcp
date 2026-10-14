@@ -84,9 +84,15 @@ claude-jsonl-mcp is an MCP server that lets agents query Claude Code's session J
 
 Claude Code encodes the project directory by replacing separators with `-`, so a hyphen in a real directory name (`claude-jsonl-mcp`) decodes as a separator. `list_sessions` returns `encoded_dir` alongside the decoded path; trust that.
 
-### The deployed service runs the repo source
+### The deployed service does not run the repo source
 
-The install is editable, so the repo checkout IS the running code. Restarting needs admin (`sc stop` / `sc start claude-jsonl-mcp-daemon`), then `/mcp` in Claude Code to reconnect.
+The `claude-jsonl-mcp-daemon` service runs a non-editable install in `%LOCALAPPDATA%\claude-jsonl-mcp\venv`, so editing the checkout changes nothing that is running. Other Claude Code sessions depend on that service, so while developing:
+
+- Develop and test in the repo's own environment (`uv sync --extra dev` creates `.venv`). Never install into the service venv, run the installer, or restart the service.
+- Never point an editable install at the working checkout, and never use a git worktree as a service source.
+- To exercise the tools end to end, use FastMCP's in-memory client against the module's `mcp` object. A second server instance writes the same logs and port-status files the service uses.
+
+Deploy only after a change has passed the local gate (`.github/run_workflow_local.py`) and been promoted to `main`: do a normal (non-editable) reinstall from `main`, restart the service (admin: `sc stop` / `sc start claude-jsonl-mcp-daemon`), then run `/mcp` in each Claude Code session to reconnect. While the server is down, `python ~/.claude/resources/claude-runtime/scripts/transcript_query.py` reads transcripts without it.
 
 ### Timezone-aware timestamps
 
