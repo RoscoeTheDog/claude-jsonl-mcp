@@ -1,0 +1,1278 @@
+# [TEMPLATE:FILE id=01KR6N6EN791TW54SAD5WE09FC]
+"""Multi-User Dispatcher for Windows service context.
+
+Manages per-user MCP server worker processes from a single system-wide
+Windows service running as LocalSystem. Responds to session logon/logoff
+events to create and destroy workers on demand.
+
+Architecture:
+    Windows Service (LocalSystem) - single system-wide service
+        |-- Worker: Alice (PID 123, RunAsUser)
+        |-- Worker: Bob   (PID 456, RunAsUser)
+        '-- Worker: Carol (PID 789, RunAsUser)
+
+    macOS/Linux use native per-user service mechanisms (launchd/systemd),
+    so this dispatcher is Windows-only.
+
+Key design decisions:
+    - Username is the primary worker key (not session_id)
+    - Tracks session_ids: set[int] for multi-session same user (console + RDP)
+    - Only stops worker when the last session for that user ends
+    - Skips system accounts (SYSTEM, LOCAL SERVICE, NETWORK SERVICE)
+    - Per-user logs under ProgramData/APP_NAME/logs/{username}/
+
+Bug fixes from reference implementation:
+    - BUG-04: Uses subprocess.DEVNULL instead of PIPE to prevent buffer deadlock
+    - BUG-05/06: Logging fallback chain (ProgramData -> LocalAppData -> Temp) (GAP-8)
+    - BUG-13: Stale process cleanup on worker restart
+    - GAP-2: Single APP_NAME convention
+    - ADR-012: Port conflict detection, orphan process cleanup, TCP health polling
+    - ADR-013: Perpetual circuit breaker, safe launch, port release wait
+
+Values: APP_NAME, PACKAGE_NAME, DEFAULT_PORT (and the rest of the canonical set) come from the adopter-owned template_values module.
+
+Usage:
+    Called from windows_service.py SvcDoRun() in Windows service context.
+
+    from .dispatcher import MultiUserDispatcher
+    dispatcher = MultiUserDispatcher()
+    await dispatcher.run()
+"""
+
+import asyncio
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO, Optional
+from ..template_values import DEFAULT_PORT, PACKAGE_NAME
+
+# Platform check
+if sys.platform != 'win32':
+    raise ImportError(
+        "dispatcher module is only available on Windows. "
+        f"Current platform: {sys.platform}"
+    )
+
+# pywin32 availability check
+try:
+    import win32api
+    import win32con
+    import win32process
+    import win32profile
+    import win32ts
+except ImportError as e:
+    raise ImportError(
+        "pywin32 is required for the multi-user dispatcher. "
+        "Install with: pip install pywin32"
+    ) from e
+
+from loguru import logger
+
+from ..infrastructure.paths import (
+    APP_NAME,
+    _get_user_profile_path,
+    get_user_config_file_path,
+    get_user_logs_dir,
+)
+# The restart backoff policy of both supervisors (ADR-013): defaults, the config keys, the formula
+from .bootstrap_daemon import BACKOFF_MAX_SECONDS, restart_backoff, restart_delay
+
+# Service/system accounts to skip (uppercase for case-insensitive comparison)
+SYSTEM_ACCOUNTS = frozenset({
+    '', 'SYSTEM', 'LOCAL SERVICE', 'NETWORK SERVICE',
+    'DWM-1', 'DWM-2', 'DWM-3', 'UMFD-0', 'UMFD-1', 'UMFD-2', 'UMFD-3',
+})
+
+
+# Default poll interval for worker health checks (seconds)
+DEFAULT_POLL_INTERVAL = 5
+
+# Grace period after worker start before checking port connectivity (seconds)
+STARTUP_GRACE_SECONDS = 60  # ADR-013 (was 15)
+
+# Perpetual circuit breaker constants (ADR-013); the backoff steps are bootstrap_daemon's
+LOG_ESCALATION_THRESHOLD = 10  # Log ERROR instead of WARNING after this many failures
+PORT_RELEASE_WAIT_SECONDS = 5
+PORT_RELEASE_POLL_INTERVAL = 0.5
+
+# Worker resource limits (B1: Job Object containment)
+WORKER_MEMORY_LIMIT_MB = 512  # Per-worker working set limit (configurable via daemon.memory_limit_mb)
+
+
+def _probe_host(host: str) -> str:
+    """The address to PROBE for a loopback daemon.
+
+    A daemon listening on ``::1`` only is invisible to an ``AF_INET`` socket,
+    so the previous shape reported a running service as down. ``localhost``
+    lets ``getaddrinfo`` offer both families and ``create_connection`` try each
+    in turn. A non-loopback host is passed through untouched -- the ambiguity
+    only exists for the local machine.
+
+    Probe-only, deliberately. A port-AVAILABILITY check must NOT use this: a
+    ``::1`` listener does not block a ``127.0.0.1`` bind, so widening it would
+    report a bindable port as taken.
+    """
+    return "localhost" if host in ("127.0.0.1", "::1") else host
+
+
+@dataclass
+class UserWorker:
+    """Tracks a single user's MCP server worker process.
+
+    Attributes:
+        username: Windows username for this worker
+        session_ids: Set of WTS session IDs for this user (supports multi-session)
+        user_token: Windows user token handle from WTSQueryUserToken
+        config_path: Path to the user's config.json
+        config_mtime: Last known modification time of config file
+        profile_path: Path to user's profile directory
+        process_handle: Win32 process handle from CreateProcessAsUser
+        process_id: PID of the worker process
+        stderr_file: Open file handle for worker stderr log
+    """
+    username: str
+    session_ids: set[int] = field(default_factory=set)
+    user_token: Optional[int] = None
+    config_path: Optional[Path] = None
+    config_mtime: Optional[float] = None
+    profile_path: Optional[Path] = None
+    process_handle: Optional[int] = None
+    process_id: Optional[int] = None
+    stderr_file: Optional[IO[str]] = None
+    job_handle: Optional[int] = None
+    started_at: Optional[float] = None
+    consecutive_failures: int = 0         # Perpetual circuit breaker counter (ADR-013)
+    next_restart_at: float = 0            # Earliest allowed restart time (ADR-013)
+
+
+class MultiUserDispatcher:
+    """Session-aware dispatcher that manages per-user MCP server workers.
+
+    This class is the top-level orchestrator for the Windows service context.
+    It replaces BootstrapDaemon when running as a system-wide service.
+
+    The dispatcher:
+    - Enumerates existing sessions on startup
+    - Responds to session logon/logoff events
+    - Starts one MCP server worker per user via CreateProcessAsUser
+    - Polls worker health and restarts crashed processes
+    - Reloads config on file change and restarts workers if needed
+    - Stops all workers on shutdown
+    """
+
+    def __init__(self) -> None:
+        self.running = True
+        self.workers: dict[str, UserWorker] = {}
+        self._last_poll_time: float = time.time()
+        self._watchdog_thread: Optional['threading.Thread'] = None
+        self._configure_logging()
+
+    def _configure_logging(self) -> None:
+        """Configure dispatcher-level logging with fallback chain (GAP-8).
+
+        Tries ProgramData first, falls back to LocalAppData, then Temp.
+        This ensures logging works even when the service runs as LocalSystem
+        with limited access to user directories (BUG-05, BUG-06).
+        """
+        log_file = None
+
+        # Try ProgramData first (system-wide location, preferred for services)
+        programdata = os.environ.get('PROGRAMDATA', 'C:\\ProgramData')
+        log_dir = Path(programdata) / APP_NAME / 'logs'
+
+        try:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_file = log_dir / 'dispatcher.log'
+            # Test if we can write to the file
+            with open(log_file, 'a'):
+                pass
+        except PermissionError:
+            # Fall back to LocalAppData
+            localappdata = os.environ.get('LOCALAPPDATA', '')
+            if localappdata:
+                log_dir = Path(localappdata) / APP_NAME / 'logs'
+                try:
+                    log_dir.mkdir(parents=True, exist_ok=True)
+                    log_file = log_dir / 'dispatcher.log'
+                except Exception:
+                    log_file = None
+
+            if log_file is None:
+                # Last resort: temp directory
+                import tempfile
+                log_dir = Path(tempfile.gettempdir()) / APP_NAME / 'logs'
+                log_dir.mkdir(parents=True, exist_ok=True)
+                log_file = log_dir / 'dispatcher.log'
+
+        # FIRST, before any sink is touched: the redactor (raises when redaction cannot run).
+        redaction_filter = self._redaction_filter(log_file)
+
+        logger.remove()
+        logger.add(
+            log_file,
+            rotation="10 MB",
+            retention=3,
+            format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level:<8} | {name}:{function}:{line} | {message}",
+            level="DEBUG",
+            filter=redaction_filter,  # every record redacted before it is written
+            diagnose=False,  # frame values are rendered AFTER redaction runs: never in the file
+            enqueue=True,
+        )
+
+        self.log_file = log_file
+        logger.info(f"Dispatcher logging configured: {log_file}")
+
+    @staticmethod
+    def _redaction_filter(log_file: Path):
+        """The dispatcher.log sink's ``filter=``: every record redacted (log_redaction.py).
+
+        Follows setup_logging (observability/logging_setup.py): a degraded log is a failed
+        service, so when redaction cannot run the REDACTION_UNAVAILABLE event (what is missing,
+        where it was expected -- no payload) is appended to ``log_file`` and the error
+        re-raised before any sink exists; SvcDoRun reports it. Imported lazily, so a missing
+        log_redaction.py still leaves the event.
+        """
+        try:
+            from ..observability import log_redaction
+        except Exception as exc:
+            try:
+                with open(log_file, 'a', encoding='utf-8') as f:
+                    f.write("{0} | CRITICAL | REDACTION_UNAVAILABLE "
+                            "missing=observability/log_redaction.py ({1}) "
+                            "expected={2}.observability.log_redaction\n".format(
+                                time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
+                                type(exc).__name__,
+                                (__package__ or "").rpartition(".")[0] or "?"))
+            except Exception:
+                pass
+            raise
+        try:
+            return log_redaction.get_redactor().loguru_filter()
+        except log_redaction.RedactionUnavailable as exc:
+            log_redaction.record_unavailable(log_file, exc, form="text")
+            raise
+
+    async def run(self) -> None:
+        """Main dispatcher loop.
+
+        On startup, enumerates existing sessions to catch users already
+        logged in. Starts a watchdog thread to detect dispatcher hangs.
+        Then polls worker health periodically until shutdown.
+        """
+        logger.info("Multi-user dispatcher starting")
+
+        self._start_watchdog()
+
+        try:
+            self._enumerate_existing_sessions()
+
+            poll_count = 0
+            while self.running:
+                try:
+                    self._poll_workers()
+                    self._last_poll_time = time.time()
+                    poll_count += 1
+                    if poll_count % 60 == 0:  # Log heartbeat every ~5 minutes
+                        logger.info(
+                            "Dispatcher heartbeat: {} polls, {} workers, running={}",
+                            poll_count, len(self.workers), self.running,
+                        )
+                    await asyncio.sleep(DEFAULT_POLL_INTERVAL)
+                except asyncio.CancelledError:
+                    logger.warning("Dispatcher main loop: asyncio.CancelledError received")
+                    break
+                except Exception as e:
+                    logger.error(f"Error in dispatcher main loop: {e}", exc_info=True)
+                    self._last_poll_time = time.time()
+                    await asyncio.sleep(DEFAULT_POLL_INTERVAL)
+
+            logger.info(
+                f"Dispatcher main loop exited: running={self.running}, "
+                f"poll_count={poll_count}"
+            )
+
+        except Exception as e:
+            logger.critical(f"Dispatcher run() crashed: {e}", exc_info=True)
+
+        finally:
+            logger.info("Multi-user dispatcher shutting down (finally block)")
+            self.running = False  # Signal watchdog to exit
+            self._stop_all_workers()
+            try:
+                await logger.complete()
+            except Exception:
+                pass
+
+    # =========================================================================
+    # Dispatcher watchdog (B4: deadlock detection)
+    # =========================================================================
+
+    def _start_watchdog(self) -> None:
+        """Start a daemon thread that monitors the dispatcher's poll loop.
+
+        If the poll loop hasn't completed within 2 * DEFAULT_POLL_INTERVAL,
+        the watchdog logs a critical error and terminates the process. This
+        catches hangs in _poll_workers (e.g., a blocked PowerShell subprocess)
+        that would otherwise leave all workers orphaned.
+
+        The Windows SCM recovery actions (configured by install_service) will
+        restart the service after the forced exit.
+        """
+        import threading
+
+        def _watchdog_loop() -> None:
+            # Threshold must exceed worst-case _poll_workers duration:
+            # _find_port_owner (5s) + _kill_port_owner (5s) + _wait_for_port_release (5s)
+            # + CreateProcessAsUser (5s) + safety margin = ~25s per worker.
+            # With multiple workers or retries, 120s is a safe ceiling.
+            stale_threshold = 120
+            check_interval = DEFAULT_POLL_INTERVAL * 2
+
+            while self.running:
+                time.sleep(check_interval)
+                if not self.running:
+                    break
+
+                elapsed = time.time() - self._last_poll_time
+                if elapsed > stale_threshold:
+                    msg = (
+                        f"Dispatcher watchdog: poll loop stale for {elapsed:.0f}s "
+                        f"(threshold: {stale_threshold:.0f}s). "
+                        "Forcing process exit for SCM recovery."
+                    )
+                    logger.critical(msg)
+                    # Flush loguru queue before exit -- os._exit() bypasses
+                    # all cleanup so the critical message would be lost.
+                    try:
+                        logger.complete()
+                    except Exception:
+                        pass
+                    # Also write to crash.log as backup
+                    try:
+                        crash_log = self.log_file.parent / "crash.log"
+                        with open(crash_log, "a", encoding="utf-8") as f:
+                            from datetime import datetime, timezone
+                            f.write(f"\n{'='*60}\n")
+                            f.write(f"{datetime.now(timezone.utc).isoformat()} | PID {os.getpid()}\n")
+                            f.write(f"[WATCHDOG] {msg}\n")
+                    except Exception:
+                        pass
+                    os._exit(1)
+
+        self._watchdog_thread = threading.Thread(
+            target=_watchdog_loop, name="dispatcher-watchdog", daemon=True
+        )
+        self._watchdog_thread.start()
+        logger.info("Dispatcher watchdog started")
+
+    def on_session_logon(self, session_id: int) -> None:
+        """Handle a WTS session logon event.
+
+        If the user already has a running worker (from another session),
+        just track the additional session ID. Otherwise, create and start
+        a new worker.
+
+        Args:
+            session_id: WTS session ID from the logon event
+        """
+        username = _get_username_for_session(session_id)
+        if not username or username.upper() in SYSTEM_ACCOUNTS:
+            logger.debug(f"Ignoring logon for session {session_id} (system account or empty)")
+            return
+
+        if username in self.workers:
+            worker = self.workers[username]
+            worker.session_ids.add(session_id)
+            # Refresh token from the new (likely more valid) session
+            try:
+                new_token = win32ts.WTSQueryUserToken(session_id)
+                if worker.user_token:
+                    try:
+                        win32api.CloseHandle(worker.user_token)
+                    except Exception:
+                        pass
+                worker.user_token = new_token
+                logger.info(f"Refreshed token for {username} from session {session_id}")
+            except Exception as e:
+                logger.warning(f"Could not refresh token for {username} from session {session_id}: {e}")
+            logger.info(f"Added session {session_id} to existing worker for {username}")
+            return
+
+        logger.info(f"Session logon: {username} (session {session_id})")
+        try:
+            worker = self._create_worker(username, session_id)
+            self.workers[username] = worker
+            self._start_worker(worker)
+        except Exception as e:
+            logger.error(f"Failed to create worker for {username}: {e}")
+
+    def on_session_logoff(self, session_id: int) -> None:
+        """Handle a WTS session logoff event.
+
+        Removes the session ID from the user's worker. If this was the
+        last session for that user, stops and removes the worker.
+
+        Args:
+            session_id: WTS session ID from the logoff event
+        """
+        username = _get_username_for_session(session_id)
+        if not username:
+            # Session already gone, try to find worker by session_id
+            for uname, worker in list(self.workers.items()):
+                if session_id in worker.session_ids:
+                    worker.session_ids.discard(session_id)
+                    if not worker.session_ids:
+                        logger.info(f"Last session gone for {uname}, stopping worker")
+                        self._stop_worker(worker)
+                        del self.workers[uname]
+                    return
+            return
+
+        worker = self.workers.get(username)
+        if worker:
+            worker.session_ids.discard(session_id)
+            logger.info(
+                f"Session {session_id} logoff for {username}, "
+                f"{len(worker.session_ids)} sessions remaining"
+            )
+            if not worker.session_ids:
+                logger.info(f"Last session for {username}, stopping worker")
+                self._stop_worker(worker)
+                del self.workers[username]
+
+    def _enumerate_existing_sessions(self) -> None:
+        """On service start, find all logged-in users via WTSEnumerateSessions.
+
+        This catches users who were already logged in when the service started.
+        """
+        try:
+            sessions = win32ts.WTSEnumerateSessions(
+                win32ts.WTS_CURRENT_SERVER_HANDLE
+            )
+        except Exception as e:
+            logger.error(f"Failed to enumerate sessions: {e}")
+            return
+
+        logger.info(f"Enumerating {len(sessions)} existing sessions")
+
+        for session in sessions:
+            sid = int(session['SessionId'])
+            state = session.get('State', None)
+
+            # Consider every session with a LOGGED-ON user: WTSActive (0, attached)
+            # and WTSDisconnected (4, logged on but detached -- an RDP client that
+            # went away, or a switched-away console). The contract is logged on,
+            # not attached: nothing in this dispatcher reaps on disconnect, so a
+            # worker already survives one; refusing to CREATE one for the same
+            # state stranded a disconnected-but-logged-on user across a service
+            # restart, silently (issue #46; the TypeScript realization measured
+            # 6 sessions -> 1 worker before, 2 workers after). WTSConnected (1)
+            # stays excluded: a connection with no user logged on has no token.
+            if state not in (win32ts.WTSActive, win32ts.WTSDisconnected):
+                logger.debug(f"Skipping session {sid} (state={state}; no logged-on user)")
+                continue
+
+            try:
+                username = win32ts.WTSQuerySessionInformation(
+                    win32ts.WTS_CURRENT_SERVER_HANDLE,
+                    sid,
+                    win32ts.WTSUserName
+                )
+            except Exception:
+                continue
+
+            if username and username.upper() not in SYSTEM_ACCOUNTS:
+                logger.info(f"Found existing session: {username} (session {sid})")
+                self.on_session_logon(sid)
+
+    def _create_worker(self, username: str, session_id: int) -> UserWorker:
+        """Create a UserWorker with resolved paths and user token.
+
+        Args:
+            username: Windows username
+            session_id: WTS session ID to get the user token from
+
+        Returns:
+            Configured UserWorker instance
+        """
+        profile_path = _get_user_profile_path(username)
+        config_path = get_user_config_file_path(username)
+
+        # Get user token for CreateProcessAsUser
+        user_token = win32ts.WTSQueryUserToken(session_id)
+
+        worker = UserWorker(
+            username=username,
+            session_ids={session_id},
+            user_token=user_token,
+            config_path=config_path,
+            profile_path=profile_path,
+        )
+
+        logger.info(f"Created worker for {username}: config={config_path}, profile={profile_path}")
+        return worker
+
+    def _start_worker(self, worker: UserWorker) -> None:
+        """Start MCP server as the user via CreateProcessAsUser.
+
+        Reads the user's config to check if the daemon is enabled,
+        then launches the MCP server process running as the user.
+        Performs a port availability pre-check and kills orphan processes
+        if the port is occupied (ADR-012).
+
+        Args:
+            worker: UserWorker to start
+        """
+        # Load user settings
+        settings = _load_user_settings(worker.config_path)
+        if not settings.get('daemon', {}).get('enabled', True):
+            logger.info(f"Daemon disabled for {worker.username}, skipping")
+            return
+
+        # Read host/port from config (fall back to defaults)
+        host = settings.get('daemon', {}).get('host', '127.0.0.1')
+        port = settings.get('daemon', {}).get('port', DEFAULT_PORT)
+
+        # Pre-check: ensure the port is available before spawning worker (ADR-012)
+        available, owning_pid = self._check_port_available(host, port)
+        if not available:
+            logger.warning(
+                f"Port {port} is occupied by PID {owning_pid} before starting "
+                f"worker for {worker.username}"
+            )
+            # Kill the orphan (but not our own worker if somehow still tracked)
+            self._kill_port_owner(port, exclude_pid=worker.process_id)
+            # Re-check after kill
+            available, _ = self._check_port_available(host, port)
+            if not available:
+                logger.error(
+                    f"Port {port} still occupied after kill attempt, "
+                    f"cannot start worker for {worker.username}"
+                )
+                return
+
+        # Record config mtime for hot-reload detection
+        if worker.config_path and worker.config_path.exists():
+            worker.config_mtime = worker.config_path.stat().st_mtime
+
+        # Find Python executable (BUG-03: resolve pythonservice.exe -> python.exe)
+        python_exe = self._get_python_executable()
+        cmd = f'"{python_exe}" -c "from {PACKAGE_NAME}.infrastructure.server_entry import main; main()"'
+
+        # Set up per-user log directory
+        user_log_dir = get_user_logs_dir(worker.username)
+        user_log_dir.mkdir(parents=True, exist_ok=True)
+
+        stderr_log = user_log_dir / 'mcp_server_stderr.log'
+
+        try:
+            # Create environment block for user
+            env = win32profile.CreateEnvironmentBlock(worker.user_token, False)
+
+            # Prepare startup info
+            startup_info = win32process.STARTUPINFO()
+            startup_info.dwFlags = win32con.STARTF_USESHOWWINDOW
+            startup_info.wShowWindow = win32con.SW_HIDE
+
+            # Per-user log placeholder. NOT wired to the worker's stdio: dwFlags is
+            # STARTF_USESHOWWINDOW only and bInheritHandles is False by design
+            # (audit_dispatcher_conformance.py rules 5/6) -- the worker logs itself
+            # through setup_logging() (USL) under user_log_dir, so this file stays
+            # empty. Kept so the path operators know keeps existing; a 0-byte file
+            # here means "not connected", never "the worker printed nothing".
+            worker.stderr_file = open(stderr_log, 'w', encoding='utf-8')
+
+            # CreateProcessAsUser for per-user isolation
+            hProcess, hThread, dwPid, _dwTid = win32process.CreateProcessAsUser(
+                worker.user_token,      # hToken
+                python_exe,             # lpApplicationName
+                cmd,                    # lpCommandLine
+                None,                   # lpProcessAttributes
+                None,                   # lpThreadAttributes
+                False,                  # bInheritHandles
+                win32process.CREATE_NO_WINDOW | win32process.CREATE_UNICODE_ENVIRONMENT,
+                env,                    # lpEnvironment
+                str(worker.profile_path),  # lpCurrentDirectory
+                startup_info            # lpStartupInfo
+            )
+
+            # Close the thread handle (we only need the process handle)
+            win32api.CloseHandle(hThread)
+
+            worker.process_handle = hProcess
+            worker.process_id = dwPid
+            worker.started_at = time.time()
+
+            # Assign worker process to a Job Object for resource containment (B1)
+            try:
+                worker.job_handle = self._create_worker_job_object(
+                    hProcess, worker.username
+                )
+            except Exception as e:
+                logger.warning(
+                    f"Could not create Job Object for {worker.username}: {e}. "
+                    "Worker runs without memory limit."
+                )
+
+            logger.info(
+                f"Started MCP server for {worker.username} "
+                f"(PID {dwPid}; worker logs via USL under {user_log_dir})"
+            )
+
+        except Exception as e:
+            logger.error(f"Failed to start worker for {worker.username}: {e}")
+            worker.process_handle = None
+            worker.process_id = None
+            if worker.stderr_file:
+                try:
+                    worker.stderr_file.close()
+                except Exception:
+                    pass
+                worker.stderr_file = None
+
+    def _stop_worker(self, worker: UserWorker, *, close_token: bool = True) -> None:
+        """Terminate user's MCP server process and close handles.
+
+        Args:
+            worker: UserWorker to stop
+            close_token: If True (default), close the user token handle.
+                Set to False when the caller needs to reuse the token
+                (e.g., config-triggered restart). This avoids a race
+                condition with on_session_logon that could discard a
+                freshly acquired token.
+        """
+        if worker.process_handle:
+            try:
+                logger.info(f"Stopping worker for {worker.username} (PID {worker.process_id})")
+                win32process.TerminateProcess(worker.process_handle, 0)
+            except Exception as e:
+                logger.warning(f"Error terminating process for {worker.username}: {e}")
+            finally:
+                try:
+                    win32api.CloseHandle(worker.process_handle)
+                except Exception:
+                    pass
+                worker.process_handle = None
+                worker.process_id = None
+
+        if worker.job_handle:
+            try:
+                win32api.CloseHandle(worker.job_handle)
+            except Exception:
+                pass
+            worker.job_handle = None
+
+        if close_token and worker.user_token:
+            try:
+                win32api.CloseHandle(worker.user_token)
+            except Exception:
+                pass
+            worker.user_token = None
+
+        if worker.stderr_file:
+            try:
+                worker.stderr_file.close()
+            except Exception:
+                pass
+            worker.stderr_file = None
+
+    def _stop_all_workers(self) -> None:
+        """Stop all running workers. Called on service shutdown."""
+        logger.info(f"Stopping all workers ({len(self.workers)} active)")
+        for username, worker in list(self.workers.items()):
+            self._stop_worker(worker)
+        self.workers.clear()
+
+    def _poll_workers(self) -> None:
+        """Check worker health, reload configs, restart crashed processes.
+
+        This is called periodically from the main loop. It checks each
+        worker's process status, port connectivity, and config file for
+        changes. Includes stale process cleanup on restart (BUG-13),
+        port-level health monitoring (ADR-012), and perpetual circuit
+        breaker with exponential backoff plateau (ADR-013).
+
+        Uses a newly_failed flag to distinguish fresh crash detection from
+        deferred restart retries. Only increments consecutive_failures on
+        new failures to prevent double/multi-increment during backoff waits.
+        """
+        now = time.time()
+
+        for username, worker in list(self.workers.items()):
+            needs_restart = False
+            newly_failed = False
+            restart_reason = ""
+
+            if worker.process_handle:
+                exit_code = win32process.GetExitCodeProcess(worker.process_handle)
+                if exit_code != 259:  # STILL_ACTIVE = 259
+                    needs_restart = True
+                    newly_failed = True
+                    restart_reason = f"exited (code {exit_code})"
+
+                    # Close the old handle (BUG-13: stale process cleanup)
+                    try:
+                        win32api.CloseHandle(worker.process_handle)
+                    except Exception:
+                        pass
+                    worker.process_handle = None
+                    worker.process_id = None
+
+                    if worker.stderr_file:
+                        try:
+                            worker.stderr_file.close()
+                        except Exception:
+                            pass
+                        worker.stderr_file = None
+
+                else:
+                    # Process is alive - verify port is actually listening
+                    # Skip check during startup grace period (ADR-012)
+                    if (
+                        worker.started_at is not None
+                        and (now - worker.started_at) > STARTUP_GRACE_SECONDS
+                    ):
+                        settings = _load_user_settings(worker.config_path)
+                        host = settings.get('daemon', {}).get('host', '127.0.0.1')
+                        port = settings.get('daemon', {}).get('port', DEFAULT_PORT)
+
+                        if not self._is_port_listening(host, port):
+                            needs_restart = True
+                            newly_failed = True
+                            restart_reason = (
+                                f"alive (PID {worker.process_id}) but "
+                                f"port {port} not listening"
+                            )
+                            self._stop_worker(worker)
+                        else:
+                            # Healthy - reset circuit breaker (ADR-013)
+                            if worker.consecutive_failures > 0:
+                                logger.info(
+                                    f"Worker for {username} recovered after "
+                                    f"{worker.consecutive_failures} consecutive failures"
+                                )
+                                worker.consecutive_failures = 0
+                                worker.next_restart_at = 0
+                                self._clear_circuit_breaker_state(worker)
+
+            elif worker.next_restart_at > 0:
+                # Worker dead, awaiting deferred restart
+                if now >= worker.next_restart_at:
+                    needs_restart = True
+                    restart_reason = f"deferred restart (failure #{worker.consecutive_failures})"
+                else:
+                    remaining = worker.next_restart_at - now
+                    if worker.consecutive_failures >= LOG_ESCALATION_THRESHOLD:
+                        logger.error(
+                            f"Circuit breaker at plateau for {username}, "
+                            f"retry in {remaining:.0f}s "
+                            f"(failure #{worker.consecutive_failures})"
+                        )
+                    else:
+                        logger.debug(
+                            f"Backoff active for {username}, "
+                            f"retry in {remaining:.0f}s "
+                            f"(failure #{worker.consecutive_failures})"
+                        )
+                    self._check_config_reload(worker)
+                    continue
+            else:
+                # No process, no pending restart - initial creation failed or
+                # unexpected state; treat as new failure
+                needs_restart = True
+                newly_failed = True
+                restart_reason = "no process handle"
+
+            # ADR-013: Apply circuit breaker before restarting
+            if needs_restart:
+                # Only increment failures and compute backoff on new crash detection
+                if newly_failed:
+                    worker.consecutive_failures += 1
+                    base, cap = restart_backoff(_load_user_settings(worker.config_path))
+                    delay = restart_delay(worker.consecutive_failures, base, cap)
+                    worker.next_restart_at = now + delay
+
+                    if worker.consecutive_failures >= LOG_ESCALATION_THRESHOLD:
+                        logger.error(
+                            f"Worker for {username} {restart_reason}, "
+                            f"failure #{worker.consecutive_failures}, "
+                            f"backoff {delay:.0f}s"
+                        )
+                    else:
+                        logger.warning(
+                            f"Worker for {username} {restart_reason}, "
+                            f"failure #{worker.consecutive_failures}, "
+                            f"backoff {delay:.0f}s"
+                        )
+
+                    self._write_circuit_breaker_state(worker, delay, cap)
+
+                    # Defer restart until backoff expires
+                    if now < worker.next_restart_at:
+                        self._check_config_reload(worker)
+                        continue
+                else:
+                    logger.info(
+                        f"Attempting deferred restart for {username} "
+                        f"(failure #{worker.consecutive_failures})"
+                    )
+
+                # Always refresh token before restart (stale tokens from dead sessions)
+                if worker.session_ids:
+                    refreshed = False
+                    for sid in list(worker.session_ids):
+                        try:
+                            new_token = win32ts.WTSQueryUserToken(sid)
+                            if worker.user_token:
+                                try:
+                                    win32api.CloseHandle(worker.user_token)
+                                except Exception:
+                                    pass
+                            worker.user_token = new_token
+                            refreshed = True
+                            break
+                        except Exception:
+                            # Session may be gone, remove it and try next
+                            worker.session_ids.discard(sid)
+                            continue
+                    if not refreshed:
+                        logger.error(f"Cannot acquire token for {username} from any session")
+                        self._check_config_reload(worker)
+                        continue
+                elif not worker.user_token:
+                    logger.error(f"No sessions and no token for {username}, cannot restart")
+                    self._check_config_reload(worker)
+                    continue
+
+                # Wait for port release before restart (ADR-013)
+                settings = _load_user_settings(worker.config_path)
+                host = settings.get('daemon', {}).get('host', '127.0.0.1')
+                port = settings.get('daemon', {}).get('port', DEFAULT_PORT)
+                self._wait_for_port_release(host, port)
+
+                self._start_worker(worker)
+
+            # Check config changes
+            self._check_config_reload(worker)
+
+    def _check_config_reload(self, worker: UserWorker) -> None:
+        """Check if a worker's config file changed and restart if so.
+
+        Args:
+            worker: UserWorker to check
+        """
+        if not worker.config_path or not worker.config_path.exists():
+            return
+
+        try:
+            current_mtime = worker.config_path.stat().st_mtime
+        except OSError:
+            return
+
+        if worker.config_mtime is None:
+            worker.config_mtime = current_mtime
+            return
+
+        if current_mtime != worker.config_mtime:
+            logger.info(f"Config changed for {worker.username}, restarting worker")
+            worker.config_mtime = current_mtime
+
+            # Stop and restart with new config.
+            # close_token=False preserves the user token for the restart,
+            # avoiding a race with on_session_logon (see BOOTSTRAP.template.md).
+            if worker.process_handle:
+                self._stop_worker(worker, close_token=False)
+                self._start_worker(worker)
+
+    # =========================================================================
+    # Worker resource containment (B1: Job Object)
+    # =========================================================================
+
+    def _create_worker_job_object(
+        self, process_handle: int, username: str
+    ) -> int:
+        """Create a Job Object with memory limits and assign the worker process.
+
+        The Job Object enforces:
+        - Working set memory limit (WORKER_MEMORY_LIMIT_MB, configurable
+          per-user via daemon.memory_limit_mb in config.json)
+        - KILL_ON_JOB_CLOSE: worker is terminated if the dispatcher exits
+
+        Args:
+            process_handle: Win32 handle of the worker process
+            username: Username for logging
+
+        Returns:
+            Job Object handle (caller must close with CloseHandle)
+        """
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+
+        # CreateJobObject
+        job_handle = kernel32.CreateJobObjectW(None, None)
+        if not job_handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ('ReadOperationCount', ctypes.c_uint64),
+                ('WriteOperationCount', ctypes.c_uint64),
+                ('OtherOperationCount', ctypes.c_uint64),
+                ('ReadTransferCount', ctypes.c_uint64),
+                ('WriteTransferCount', ctypes.c_uint64),
+                ('OtherTransferCount', ctypes.c_uint64),
+            ]
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ('PerProcessUserTimeLimit', ctypes.c_int64),
+                ('PerJobUserTimeLimit', ctypes.c_int64),
+                ('LimitFlags', wintypes.DWORD),
+                ('MinimumWorkingSetSize', ctypes.c_size_t),
+                ('MaximumWorkingSetSize', ctypes.c_size_t),
+                ('ActiveProcessLimit', wintypes.DWORD),
+                ('Affinity', ctypes.c_size_t),
+                ('PriorityClass', wintypes.DWORD),
+                ('SchedulingClass', wintypes.DWORD),
+            ]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ('BasicLimitInformation', JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ('IoInfo', IO_COUNTERS),
+                ('ProcessMemoryLimit', ctypes.c_size_t),
+                ('JobMemoryLimit', ctypes.c_size_t),
+                ('PeakProcessMemoryUsed', ctypes.c_size_t),
+                ('PeakJobMemoryUsed', ctypes.c_size_t),
+            ]
+
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+        JobObjectExtendedLimitInformation = 9
+
+        memory_limit_mb = WORKER_MEMORY_LIMIT_MB
+        # Allow per-user override via config
+        if worker_config := _load_user_settings(
+            self.workers.get(username, UserWorker(username=username)).config_path
+        ):
+            memory_limit_mb = (
+                worker_config.get('daemon', {})
+                .get('memory_limit_mb', WORKER_MEMORY_LIMIT_MB)
+            )
+
+        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = (
+            JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        )
+        info.ProcessMemoryLimit = memory_limit_mb * 1024 * 1024
+
+        result = kernel32.SetInformationJobObject(
+            job_handle,
+            JobObjectExtendedLimitInformation,
+            ctypes.byref(info),
+            ctypes.sizeof(info),
+        )
+        if not result:
+            kernel32.CloseHandle(job_handle)
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        # Assign the process to the Job Object
+        result = kernel32.AssignProcessToJobObject(job_handle, process_handle)
+        if not result:
+            kernel32.CloseHandle(job_handle)
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        logger.info(
+            f"Worker for {username} assigned to Job Object "
+            f"(memory limit: {memory_limit_mb}MB, kill-on-close: yes)"
+        )
+        return job_handle
+
+    # =========================================================================
+    # Port resilience helpers (ADR-012)
+    # =========================================================================
+
+    def _check_port_available(self, host: str, port: int) -> tuple[bool, Optional[int]]:
+        """Check if port is available by testing TCP connectivity.
+
+        NOTE: This tests whether anything is *listening*, not whether a
+        bind() would succeed. A port in TIME_WAIT with no listener returns
+        True (available) but may still fail on bind(). The server's own
+        pre-flight bind test (exit code 48) is the definitive check.
+
+        Args:
+            host: Host address to check
+            port: Port number to check
+
+        Returns:
+            Tuple of (available, owning_pid_or_None)
+        """
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(2)
+        try:
+            result = sock.connect_ex((host, port))
+            if result == 0:
+                # Port is in use - someone is listening
+                pid = self._find_port_owner(port)
+                return False, pid
+            return True, None
+        finally:
+            sock.close()
+
+    def _is_port_listening(self, host: str, port: int) -> bool:
+        """Quick TCP check to see if a port is accepting connections.
+
+        Args:
+            host: Host address to check
+            port: Port number to check
+
+        Returns:
+            True if something is listening on the port
+        """
+        try:
+            with socket.create_connection((_probe_host(host), port), timeout=2):
+                return True
+        except OSError:
+            return False
+
+    def _find_port_owner(self, port: int) -> Optional[int]:
+        """Find the PID of the process owning a TCP port (Windows-only).
+
+        Uses PowerShell Get-NetTCPConnection to find the owning process.
+        On macOS/Linux, replace with lsof/ss equivalents.
+
+        Args:
+            port: Port number to look up
+
+        Returns:
+            PID of the owning process, or None if not found
+        """
+        try:
+            cmd = (
+                f'powershell -NoProfile -Command "'
+                f"(Get-NetTCPConnection -LocalPort {port} "
+                f"-State Listen -ErrorAction SilentlyContinue | "
+                f'Select-Object -First 1).OwningProcess"'
+            )
+            result = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=5, shell=True
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return int(result.stdout.strip())
+        except (subprocess.TimeoutExpired, ValueError, OSError) as e:
+            logger.debug(f"Failed to find port owner for {port}: {e}")
+        return None
+
+    def _kill_port_owner(self, port: int, exclude_pid: Optional[int] = None) -> bool:
+        """Kill the process owning a TCP port (Windows-only).
+
+        Finds the process listening on the port and terminates it,
+        unless it matches exclude_pid (e.g., our own worker).
+        On macOS/Linux, replace taskkill with kill command.
+
+        Args:
+            port: Port number whose owner should be killed
+            exclude_pid: PID to skip (don't kill our own worker)
+
+        Returns:
+            True if a process was killed, False otherwise
+        """
+        pid = self._find_port_owner(port)
+        if pid is None:
+            logger.debug(f"No process found listening on port {port}")
+            return False
+
+        if exclude_pid is not None and pid == exclude_pid:
+            logger.debug(f"Port {port} owner PID {pid} is our worker, skipping kill")
+            return False
+
+        logger.warning(f"Killing orphan process PID {pid} occupying port {port}")
+        try:
+            subprocess.run(
+                f'taskkill /F /PID {pid}',
+                capture_output=True, text=True, timeout=10, shell=True
+            )
+            # Brief wait for the port to be released
+            time.sleep(1)
+            return True
+        except (subprocess.TimeoutExpired, OSError) as e:
+            logger.error(f"Failed to kill PID {pid}: {e}")
+            return False
+
+    # =========================================================================
+    # Circuit breaker helpers (ADR-013)
+    # =========================================================================
+
+    def _wait_for_port_release(self, host: str, port: int) -> bool:
+        """Wait for a TCP port to become available after stopping a worker.
+
+        Polls every PORT_RELEASE_POLL_INTERVAL seconds for up to
+        PORT_RELEASE_WAIT_SECONDS. This prevents the new worker from
+        failing to bind due to TCP TIME_WAIT from the old process.
+
+        Args:
+            host: Host address to check
+            port: Port number to check
+
+        Returns:
+            True if port was released, False if still occupied after timeout
+        """
+        polls = int(PORT_RELEASE_WAIT_SECONDS / PORT_RELEASE_POLL_INTERVAL)
+        for i in range(polls):
+            available, _ = self._check_port_available(host, port)
+            if available:
+                return True
+            time.sleep(PORT_RELEASE_POLL_INTERVAL)
+        logger.warning(
+            f"Port {port} not released after {PORT_RELEASE_WAIT_SECONDS}s wait"
+        )
+        return False
+
+    def _write_circuit_breaker_state(
+        self, worker: UserWorker, delay: float, cap: float = BACKOFF_MAX_SECONDS
+    ) -> None:
+        """Write circuit breaker state to a JSON file for observability.
+
+        The file is read by the /health endpoint and the ``daemon status``
+        CLI command. It is deleted when the worker recovers.
+
+        Args:
+            worker: UserWorker with current failure state
+            delay: Current backoff delay in seconds
+            cap: The plateau delay in effect for this worker (restart_backoff)
+        """
+        from datetime import datetime, timezone
+
+        user_log_dir = get_user_logs_dir(worker.username)
+        state_file = user_log_dir / 'circuit_breaker_state.json'
+
+        now = datetime.now(timezone.utc)
+        state = {
+            'username': worker.username,
+            'consecutive_failures': worker.consecutive_failures,
+            'next_restart_at': datetime.fromtimestamp(
+                worker.next_restart_at, tz=timezone.utc
+            ).isoformat(),
+            'backoff_seconds': delay,
+            'at_plateau': delay >= cap,
+            'last_failure_at': now.isoformat(),
+        }
+
+        try:
+            import json
+            user_log_dir.mkdir(parents=True, exist_ok=True)
+            state_file.write_text(
+                json.dumps(state, indent=2), encoding='utf-8'
+            )
+        except OSError as e:
+            logger.warning(
+                f"Failed to write circuit breaker state for {worker.username}: {e}"
+            )
+
+    def _clear_circuit_breaker_state(self, worker: UserWorker) -> None:
+        """Delete the circuit breaker state file on recovery.
+
+        Args:
+            worker: UserWorker that has recovered
+        """
+        user_log_dir = get_user_logs_dir(worker.username)
+        state_file = user_log_dir / 'circuit_breaker_state.json'
+
+        try:
+            if state_file.exists():
+                state_file.unlink()
+        except OSError as e:
+            logger.debug(
+                f"Failed to clear circuit breaker state for {worker.username}: {e}"
+            )
+
+    # =========================================================================
+    # Python executable discovery
+    # =========================================================================
+
+    def _get_python_executable(self) -> str:
+        """Get the correct Python executable path.
+
+        When running as a Windows service via pythonservice.exe, sys.executable
+        returns the pythonservice.exe path. We need to find the actual Python
+        executable in the venv (BUG-03).
+
+        Returns:
+            Path to the Python executable
+        """
+        exe_name = Path(sys.executable).name.lower()
+        if exe_name in ('python.exe', 'python', 'python3.exe', 'python3'):
+            return sys.executable
+
+        scripts_dir = 'Scripts'
+        python_name = 'python.exe'
+
+        candidates = [
+            Path(sys.prefix) / scripts_dir / python_name,
+            Path(sys.prefix) / 'venv' / scripts_dir / python_name,
+            Path(sys.executable).parent / scripts_dir / python_name,
+            Path(sys.executable).parent / python_name,
+        ]
+
+        for candidate in candidates:
+            if candidate.exists():
+                logger.info(f"Found Python executable: {candidate}")
+                return str(candidate)
+
+        logger.warning(
+            f"Could not find venv Python in: {[str(c) for c in candidates]}, "
+            f"falling back to sys.executable: {sys.executable}"
+        )
+        return sys.executable
+
+
+# =============================================================================
+# Helper functions
+# =============================================================================
+
+
+def _get_username_for_session(session_id: int) -> Optional[str]:
+    """Get username for a WTS session ID.
+
+    Args:
+        session_id: Windows Terminal Services session ID
+
+    Returns:
+        Username string, or None if lookup fails
+    """
+    try:
+        username = win32ts.WTSQuerySessionInformation(
+            win32ts.WTS_CURRENT_SERVER_HANDLE,
+            session_id,
+            win32ts.WTSUserName
+        )
+        return username if username else None
+    except Exception:
+        return None
+
+
+def _load_user_settings(config_path: Optional[Path]) -> dict:
+    """Load user settings from a config file.
+
+    Args:
+        config_path: Path to the user's config.json
+
+    Returns:
+        Settings dictionary, or empty dict if not available
+    """
+    if config_path is None or not config_path.exists():
+        return {}
+    try:
+        import json
+        return json.loads(config_path.read_text())
+    except Exception as e:
+        logger.warning(f"Failed to load config from {config_path}: {e}")
+        return {}

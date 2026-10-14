@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
+# [TEMPLATE:FILE id=01KR6N6EEX5EE3P92HSN4YNZZ2]
 """
-Post-installation server test for Claude JSONL MCP Server.
+Post-installation server test for MCP Server.
 
 Tests:
-  1. MCP server connectivity (port + SSE endpoint)
+  1. MCP server connectivity (port + health endpoint)
   2. Bootstrap service status (platform-specific)
-  3. Log file existence and recency
+  3. Bootstrap log existence (non-empty check, no recency)
+  4. Dispatcher worker log (informational, always passes)
 
 Usage:
-  python test_server.py [--json] [--port PORT] [--log-age MINUTES] [--retries N] [--retry-delay N]
+  python test_server.py [--json] [--port PORT] [--retries N] [--no-prompt]
 
 Exit codes:
   0 - All tests passed
   1 - One or more tests failed
   2 - Configuration error
+
+Values: APP_NAME, PACKAGE_NAME, DEFAULT_PORT (and the rest of the canonical set) come from the adopter-owned template_values module.
 """
 
 import argparse
@@ -31,17 +35,40 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+
+def _load_template_values():
+    """The adopter's values module, loaded BY PATH (src/<pkg>/template_values.py).
+
+    Scripts stay stdlib-only and never import the package; the values module has no
+    package imports of its own, so executing it by path is safe before anything is
+    installed."""
+    import importlib.util
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    hits = sorted(set(root.glob("src/*/template_values.py")) | set(root.glob("*/src/template_values.py")))
+    if len(hits) != 1:
+        raise SystemExit(f"[ERROR] expected exactly one template_values.py under {root}, found {len(hits)}")
+    spec = importlib.util.spec_from_file_location("template_values", hits[0])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_TEMPLATE_VALUES = _load_template_values()
+APP_NAME = _TEMPLATE_VALUES.APP_NAME
+DEFAULT_PORT = _TEMPLATE_VALUES.DEFAULT_PORT
+PACKAGE_NAME = _TEMPLATE_VALUES.PACKAGE_NAME
+
 # ============================================================
-# CONFIGURATION - claude-jsonl-mcp Server
+# PLACEHOLDERS - Replace with actual values for your MCP server
+# Single APP_NAME convention (ADR-009)
 # ============================================================
-APP_NAME = "claude-jsonl-mcp"
-DEFAULT_PORT = 8422
-PACKAGE_NAME = "claude_jsonl_mcp"
 # ============================================================
 
 
 @dataclass
 class TestResult:
+    """Result of a single test."""
     name: str
     passed: bool
     message: str
@@ -56,34 +83,6 @@ def get_platform() -> str:
     return system  # "windows" or "linux"
 
 
-def get_log_dirs() -> list[Path]:
-    """Get platform-specific log directories to check.
-
-    Returns:
-        List of directories to check for log files (in priority order).
-
-    Note: Must match paths.py get_logs_dir() - uses APP_NAME (hyphenated).
-    """
-    plat = get_platform()
-    dirs = []
-
-    if plat == "windows":
-        # User-specific location (primary)
-        localappdata = os.environ.get("LOCALAPPDATA", "")
-        if localappdata:
-            dirs.append(Path(localappdata) / APP_NAME / "logs")
-        # System-wide location (fallback for services)
-        programdata = os.environ.get("PROGRAMDATA", "C:\\ProgramData")
-        dirs.append(Path(programdata) / APP_NAME / "logs")
-    elif plat == "macos":
-        dirs.append(Path.home() / "Library" / "Logs" / APP_NAME)
-    else:
-        # XDG standard for Linux
-        state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
-        dirs.append(state_home / APP_NAME / "logs")
-
-    return dirs
-
 
 def get_username() -> str:
     """Get current username for service name."""
@@ -93,23 +92,41 @@ def get_username() -> str:
 # ============================================================
 # TEST 1: MCP Server Connectivity
 # ============================================================
+def _probe_host(host: str) -> str:
+    """The address to PROBE for a loopback daemon.
+
+    A daemon listening on ``::1`` only is invisible to an ``AF_INET`` socket,
+    so the previous shape reported a running service as down. ``localhost``
+    lets ``getaddrinfo`` offer both families and ``create_connection`` try each
+    in turn. A non-loopback host is passed through untouched -- the ambiguity
+    only exists for the local machine.
+
+    Probe-only, deliberately. A port-AVAILABILITY check must NOT use this: a
+    ``::1`` listener does not block a ``127.0.0.1`` bind, so widening it would
+    report a bindable port as taken.
+    """
+    return "localhost" if host in ("127.0.0.1", "::1") else host
+
+
 def test_mcp_server(port: int, timeout: float = 5.0) -> TestResult:
-    """Test MCP server port and SSE endpoint."""
+    """Test MCP server port and health endpoint."""
     host = "127.0.0.1"
+    # Probe the name so a daemon on either loopback family is found; `host`
+    # stays the reported value. urllib below goes through
+    # socket.create_connection, so the health URL resolves the same way.
+    probe = _probe_host(host)
 
     # Test 1a: Port listening
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        result = sock.connect_ex((host, port))
-        sock.close()
-
-        if result != 0:
+        try:
+            with socket.create_connection((probe, port), timeout=timeout):
+                pass
+        except OSError as e:
             return TestResult(
                 name="MCP Server",
                 passed=False,
                 message=f"Port {port} not listening",
-                details={"host": host, "port": port, "socket_error": result}
+                details={"host": host, "port": port, "socket_error": str(e)}
             )
     except socket.error as e:
         return TestResult(
@@ -119,54 +136,53 @@ def test_mcp_server(port: int, timeout: float = 5.0) -> TestResult:
             details={"host": host, "port": port, "error": str(e)}
         )
 
-    # Test 1b: SSE endpoint responds
-    # NOTE: SSE is a streaming response that never closes, so we must NOT use
-    # a context manager (which tries to read/drain the body). Instead, open the
-    # connection, grab the status code, and close immediately.
-    url = f"http://{host}:{port}/sse"
+    # Test 1b: Health endpoint responds (transport-agnostic)
+    url = f"http://{probe}:{port}/health"
     try:
         req = urllib.request.Request(url, method="GET")
-        req.add_header("Accept", "text/event-stream")
-        response = urllib.request.urlopen(req, timeout=timeout)
-        try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             status = response.getcode()
-        finally:
-            response.close()
-
-        if 200 <= status < 300:
-            return TestResult(
-                name="MCP Server",
-                passed=True,
-                message=f"Server responding on port {port}",
-                details={"host": host, "port": port, "sse_status": status}
-            )
-        else:
-            return TestResult(
-                name="MCP Server",
-                passed=False,
-                message=f"SSE endpoint returned {status}",
-                details={"host": host, "port": port, "sse_status": status}
-            )
+            if status >= 200 and status < 300:
+                return TestResult(
+                    name="MCP Server",
+                    passed=True,
+                    message=f"Server responding on port {port}",
+                    details={"host": host, "port": port, "health_status": status}
+                )
+            else:
+                return TestResult(
+                    name="MCP Server",
+                    passed=False,
+                    message=f"Health endpoint returned {status}",
+                    details={"host": host, "port": port, "health_status": status}
+                )
     except urllib.error.URLError as e:
-        # Port is open but SSE might not be ready yet - partial pass
+        # Port is open but health endpoint might not be ready yet - partial pass
         return TestResult(
             name="MCP Server",
             passed=True,  # Port is listening, that's the key check
-            message=f"Port {port} listening (SSE check: {e.reason})",
-            details={"host": host, "port": port, "sse_note": str(e.reason)}
+            message=f"Port {port} listening (health check: {e.reason})",
+            details={"host": host, "port": port, "health_note": str(e.reason)}
+        )
+    except Exception as e:
+        # Port is open but something else went wrong
+        return TestResult(
+            name="MCP Server",
+            passed=True,  # Port is listening
+            message=f"Port {port} listening (health unavailable)",
+            details={"host": host, "port": port, "health_error": str(e)}
         )
 
 
 # ============================================================
-# TEST 2: Bootstrap Service Status
+# TEST 2: Windows Service Status
 # ============================================================
-def test_bootstrap_service() -> TestResult:
-    """Test bootstrap service/agent status."""
+def test_windows_service() -> TestResult:
+    """Test Windows service/agent status."""
     plat = get_platform()
-    username = get_username()
 
     if plat == "windows":
-        # System-wide service name (no per-user suffix)
+        # BUG-09: Single system-wide service name (no per-user suffix)
         service_name = f"{APP_NAME}-daemon"
         try:
             result = subprocess.run(
@@ -278,63 +294,140 @@ def test_bootstrap_service() -> TestResult:
 # ============================================================
 # TEST 3: Log File Checks
 # ============================================================
-def test_log_files(max_age_minutes: int = 5) -> TestResult:
-    """Test log file existence and recency."""
-    log_dirs = get_log_dirs()
-    log_names = ["dispatcher.log", "daemon.log", "server.log", "mcp.log", "claude-jsonl-mcp.log"]
+def test_bootstrap_log() -> TestResult:
+    """Test bootstrap/dispatcher log exists and is non-empty.
 
-    # Find the most recent log file across all directories
-    log_file = None
-    newest_mtime = 0
-    checked_dirs = []
+    The dispatcher log is written on service init and on events (session
+    logon, health check failures, restarts). It is NOT written continuously,
+    so a recency check is the wrong signal. Instead we verify:
+    1. The log file exists (service has started at least once)
+    2. The log file is non-empty (service wrote something)
+    """
+    candidates = []
+    plat = get_platform()
+    if plat == "windows":
+        localappdata = os.environ.get("LOCALAPPDATA", "")
+        programdata = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+        if localappdata:
+            candidates.append(Path(localappdata) / APP_NAME / "logs")
+        candidates.append(Path(programdata) / APP_NAME / "logs")
+    elif plat == "macos":
+        candidates.append(Path.home() / "Library" / "Logs" / APP_NAME)
+    else:
+        state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+        candidates.append(state_home / APP_NAME / "logs")
 
-    for log_dir in log_dirs:
+    bootstrap_names = ["dispatcher.log", "bootstrap.log", "daemon.log"]
+    best_file = None
+    best_size = 0
+
+    for log_dir in candidates:
         if not log_dir.exists():
             continue
-        checked_dirs.append(str(log_dir))
+        for name in bootstrap_names:
+            log_file = log_dir / name
+            if log_file.exists():
+                try:
+                    size = log_file.stat().st_size
+                    if size > best_size:
+                        best_size = size
+                        best_file = log_file
+                except OSError:
+                    continue
 
-        for name in log_names:
-            candidate = log_dir / name
-            if candidate.exists():
-                mtime = candidate.stat().st_mtime
-                if mtime > newest_mtime:
-                    newest_mtime = mtime
-                    log_file = candidate
-
-    if log_file is None:
+    if best_file is None:
         return TestResult(
-            name="Log Files",
+            name="Bootstrap Log",
             passed=False,
-            message=f"No log file found in checked directories",
-            details={"checked_dirs": checked_dirs or [str(d) for d in log_dirs], "checked_names": log_names}
+            message="No bootstrap/dispatcher log found",
+            details={"checked": [str(c) for c in candidates], "filenames": bootstrap_names}
         )
 
-    # Check log file recency
-    mtime = log_file.stat().st_mtime
-    age_seconds = time.time() - mtime
-    age_minutes = age_seconds / 60
-
-    if age_minutes <= max_age_minutes:
+    if best_size == 0:
         return TestResult(
-            name="Log Files",
+            name="Bootstrap Log",
+            passed=False,
+            message=f"{best_file.name} exists but is empty",
+            details={"log_file": str(best_file), "size_bytes": 0}
+        )
+
+    age_minutes = (time.time() - best_file.stat().st_mtime) / 60
+    size_kb = best_size / 1024
+
+    return TestResult(
+        name="Bootstrap Log",
+        passed=True,
+        message=f"{best_file.name} ({size_kb:.0f} KB, last write {age_minutes:.0f}m ago)",
+        details={
+            "log_file": str(best_file),
+            "size_kb": round(size_kb, 1),
+            "last_write_minutes_ago": round(age_minutes, 1),
+        }
+    )
+
+
+def test_dispatcher_log() -> TestResult:
+    """Test dispatcher per-user worker log existence.
+
+    The dispatcher only creates per-user worker logs when a user session
+    logon event fires (or on startup enumeration). This test is informational --
+    a missing worker log does NOT indicate a failure, just that no user session
+    has triggered worker creation yet.
+    """
+    plat = get_platform()
+    if plat != "windows":
+        return TestResult(
+            name="Worker Log",
             passed=True,
-            message=f"Log file exists, modified {age_minutes:.1f}m ago",
+            message="Dispatcher logs N/A on this platform",
+            details={"platform": plat}
+        )
+
+    programdata = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    log_dir = Path(programdata) / APP_NAME / "logs"
+
+    if not log_dir.exists():
+        return TestResult(
+            name="Worker Log",
+            passed=True,
+            message="ProgramData log directory not found (service may not have started)",
+            details={"log_dir": str(log_dir)}
+        )
+
+    worker_logs = []
+    for subdir in log_dir.iterdir():
+        if subdir.is_dir() and subdir.name not in (".", ".."):
+            for log_file in subdir.glob("*.log"):
+                try:
+                    mtime = log_file.stat().st_mtime
+                    age_minutes = (time.time() - mtime) / 60
+                    worker_logs.append({
+                        "user": subdir.name,
+                        "file": str(log_file),
+                        "age_minutes": round(age_minutes, 1),
+                    })
+                except OSError:
+                    continue
+
+    if worker_logs:
+        newest = min(worker_logs, key=lambda w: w["age_minutes"])
+        return TestResult(
+            name="Worker Log",
+            passed=True,
+            message=f"Worker log for '{newest['user']}' ({newest['age_minutes']}m ago)",
             details={
-                "log_file": str(log_file),
-                "age_minutes": round(age_minutes, 1),
-                "max_age_minutes": max_age_minutes
+                "workers": len(worker_logs),
+                "newest_user": newest["user"],
+                "newest_file": newest["file"],
+                "newest_age_minutes": newest["age_minutes"],
             }
         )
     else:
         return TestResult(
-            name="Log Files",
-            passed=False,
-            message=f"Log file stale ({age_minutes:.1f}m > {max_age_minutes}m)",
-            details={
-                "log_file": str(log_file),
-                "age_minutes": round(age_minutes, 1),
-                "max_age_minutes": max_age_minutes
-            }
+            name="Worker Log",
+            passed=True,
+            message="No worker logs yet (no user session has triggered worker creation)",
+            details={"log_dir": str(log_dir), "note": "Normal immediately after install"}
         )
 
 
@@ -354,45 +447,46 @@ def main():
         help=f"MCP server port (default: {DEFAULT_PORT})"
     )
     parser.add_argument(
-        "--log-age", type=int, default=5,
-        help="Max log file age in minutes (default: 5)"
+        "--skip-service", action="store_true",
+        help="Skip bootstrap service check"
     )
     parser.add_argument(
         "--skip-logs", action="store_true",
-        help="Skip log file checks"
-    )
-    parser.add_argument(
-        "--skip-service", action="store_true",
-        help="Skip bootstrap service checks"
+        help="Skip log file check"
     )
     parser.add_argument(
         "--retries", type=int, default=0,
-        help="Number of retries for MCP connectivity (default: 0)"
+        help="Number of retries for connectivity test (default: 0)"
     )
     parser.add_argument(
         "--retry-delay", type=int, default=3,
         help="Seconds between retries (default: 3)"
     )
+    parser.add_argument(
+        "--no-prompt", action="store_true",
+        help="Skip 'Press Enter to close' prompt (used by installer.py)"
+    )
     args = parser.parse_args()
 
-    # Run MCP connectivity test with optional retries
+    # Run tests - retry MCP connectivity (server may still be booting)
+    max_attempts = args.retries + 1
     mcp_result = test_mcp_server(args.port)
-    if not mcp_result.passed and args.retries > 0:
-        for attempt in range(1, args.retries + 1):
-            print(f"  MCP connectivity failed, retrying ({attempt}/{args.retries}) "
-                  f"in {args.retry_delay}s...")
-            time.sleep(args.retry_delay)
-            mcp_result = test_mcp_server(args.port)
-            if mcp_result.passed:
-                break
-
+    for attempt in range(1, max_attempts):
+        if mcp_result.passed:
+            break
+        if not args.json:
+            print(f"  [RETRY] Attempt {attempt + 1}/{max_attempts}, "
+                  f"retrying in {args.retry_delay}s...")
+        time.sleep(args.retry_delay)
+        mcp_result = test_mcp_server(args.port)
     results = [mcp_result]
 
     if not args.skip_service:
-        results.append(test_bootstrap_service())
+        results.append(test_windows_service())
 
     if not args.skip_logs:
-        results.append(test_log_files(args.log_age))
+        results.append(test_bootstrap_log())
+        results.append(test_dispatcher_log())
 
     passed = sum(1 for r in results if r.passed)
     total = len(results)
@@ -428,6 +522,12 @@ def main():
         print(f"{'='*50}")
         print(f"  Summary: {passed}/{total} tests passed")
         print(f"{'='*50}\n")
+
+    # Prompt when running interactively so users can read output.
+    # --no-prompt suppresses this when called from installer.py (which has its own pause).
+    if sys.stdin.isatty() and not args.no_prompt:
+        print()
+        input("Press Enter to close...")
 
     return 0 if all_passed else 1
 

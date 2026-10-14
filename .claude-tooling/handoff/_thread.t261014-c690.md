@@ -1,14 +1,19 @@
 # Thread: t261014-c690 (live)
 
-**Label**: adopt-urds-brownfield | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: c690cb85 | **Judgment updated**: 2026-10-14T05:32:35Z
+**Label**: adopt-urds-then-daemon | **Born**: 2026-10-14T05:31:30+00:00 | **Bound session**: c690cb85 | **Judgment updated**: 2026-10-14T05:45:41Z
 
 ## Judgment (agent-maintained)
 
-task: /upstream:ADOPT_URDS brownfield adoption of urds 2.28.0 (URDS v1.1) into claude-jsonl-mcp
-phase: PR #11 open into dev (chore/upstream-urds-2.28.0); validate_urds PASS 16/0/0, Q5 skipped (dynamic version, declared deviation)
-next action: owner reviews + merges PR #11 per git-workflow; then fill docs/ stubs + DEVELOPER.md TODOs over time
-blocker: none
-remaining risk: upstream scripts/bump_version.sh reads legacy components['claude-scaffold'] -> only bumps VERSION here (fix upstream, not locally); decisions/pending.jsonl "chose" fields carry mojibake from the runtime dialog recorder
+task: adopt urds (DONE: PR #11 merged as 8800293) then /upstream:ADOPT_DAEMON brownfield, daemon-service 8.0.0 @ upstream main c034066
+phase: worktree .claude/worktrees/upstream-daemon-service-8.0.0 (branch chore/upstream-daemon-service-8.0.0); 73 snippets planted at mirrored paths (64 new, 9 overwritten), values module rendered; building responsibility matrix
+next action: owner rules config shape (keep server+otel top-level vs single app key + migration) and env overrides (drop vs keep); then rewire legacy flat modules onto snippets (config.py vs config/ package collision, scripts/installer.py vs installer/)
+blocker: config-shape + env-override rulings (asked)
+remaining risk: large core rewire of a running service (server.py 2383L -> domain tools module, cli, daemon/* -> lifecycle/*); full test suite must pass before PR; uncommitted .claude-tooling/queue/findings.jsonl in live checkout
+
+## Units
+
+- [x] U1-adopt-urds  urds 2.28.0 adoption [auto] [gov] size:M verify:validate_urds.py expect:16/0/0 -- done 2026-10-14 (PR #11 -> 8800293)
+- [>] U2-adopt-daemon  daemon-service 8.0.0 brownfield adoption [ruling] [adopt] size:L verify:run_pytest tests/ + check_upstream --language python expect:all pass, present>=71 <- after U1
 
 ## Commits (hook-maintained -- do not hand-edit)
 - 2026-10-13T22:31:29-07:00 chore/upstream-urds-2.28.0@475155f chore(urds): migrate to URDS-schema v1.1 / urds filesystem-track v2.28.0 [42 files] [occ=245868] [s=c690cb85]

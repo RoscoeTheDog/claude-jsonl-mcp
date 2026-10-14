@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    LaunchAgent plist for MCP daemon bootstrap service.
+
+    Installation:
+        1. Copy this file to ~/Library/LaunchAgents/com.claude-jsonl-mcp.daemon.plist
+        2. Edit the ProgramArguments path to point to your bootstrap script
+        3. Load with: launchctl load ~/Library/LaunchAgents/com.claude-jsonl-mcp.daemon.plist
+
+    Placeholders to customize:
+        - claude-jsonl-mcp: Lowercase app name (e.g., "graphiti")
+        - claude-jsonl-mcp: Display name (e.g., "Graphiti")
+        - /path/to/claude-jsonl-mcp-bootstrap: Path to bootstrap script
+
+    Commands:
+        Load:   launchctl load ~/Library/LaunchAgents/com.claude-jsonl-mcp.daemon.plist
+        Unload: launchctl unload ~/Library/LaunchAgents/com.claude-jsonl-mcp.daemon.plist
+        Status: launchctl list | grep claude-jsonl-mcp
+-->
+<plist version="1.0">
+<dict>
+    <!-- Service identifier (must be unique) -->
+    <key>Label</key>
+    <string>com.claude-jsonl-mcp.daemon</string>
+
+    <!-- Command to run -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/path/to/claude-jsonl-mcp-bootstrap</string>
+        <!-- Add any arguments here -->
+        <!-- <string>--config</string> -->
+        <!-- <string>/path/to/config.json</string> -->
+    </array>
+
+    <!-- Start automatically when user logs in -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart if the service crashes -->
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Working directory -->
+    <key>WorkingDirectory</key>
+    <string>~/Library/Application Support/claude-jsonl-mcp</string>
+
+    <!-- Environment variables -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/usr/bin:/bin</string>
+        <!-- Add app-specific env vars here -->
+        <!-- <key>claude-jsonl-mcp_LOG_LEVEL</key> -->
+        <!-- <string>DEBUG</string> -->
+    </dict>
+
+    <!-- Log output -->
+    <key>StandardOutPath</key>
+    <string>~/Library/Logs/claude-jsonl-mcp/stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>~/Library/Logs/claude-jsonl-mcp/stderr.log</string>
+
+    <!-- Resource limits (optional) -->
+    <key>SoftResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>1024</integer>
+    </dict>
+
+    <!-- Nice level (optional, lower = higher priority) -->
+    <!-- <key>Nice</key> -->
+    <!-- <integer>0</integer> -->
+
+    <!-- Throttle restart attempts (seconds between restarts) -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <!-- Process type for activity monitor -->
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

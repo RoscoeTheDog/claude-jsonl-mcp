@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# [TEMPLATE:FILE id=01KR6N6EDQWW5JNHAWGJG2HXCM]
 """Build portable installer package using Python Embeddable and uv.
 
 Creates a standalone distribution with:
@@ -14,11 +15,9 @@ Usage:
     python build_installer.py --output dist/myapp-v1.0.0-win64
 
 Output:
-    dist/claude-jsonl-mcp-v{VERSION}-win64.zip (~50-60 MB)
+    dist/APP_NAME-v{VERSION}-win64.zip (~50-60 MB)
 
-Placeholders:
-    claude-jsonl-mcp - app name (e.g., graphiti)
-    claude_jsonl_mcp - Python package name (e.g., graphiti_mcp)
+Values: APP_NAME, PACKAGE_NAME, DEFAULT_PORT (and the rest of the canonical set) come from the adopter-owned template_values module.
 """
 from __future__ import annotations
 
@@ -30,9 +29,30 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+
+def _load_template_values():
+    """The adopter's values module, loaded BY PATH (src/<pkg>/template_values.py).
+
+    Scripts stay stdlib-only and never import the package; the values module has no
+    package imports of its own, so executing it by path is safe before anything is
+    installed."""
+    import importlib.util
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    hits = sorted(set(root.glob("src/*/template_values.py")) | set(root.glob("*/src/template_values.py")))
+    if len(hits) != 1:
+        raise SystemExit(f"[ERROR] expected exactly one template_values.py under {root}, found {len(hits)}")
+    spec = importlib.util.spec_from_file_location("template_values", hits[0])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_TEMPLATE_VALUES = _load_template_values()
+APP_NAME = _TEMPLATE_VALUES.APP_NAME
+PACKAGE_NAME = _TEMPLATE_VALUES.PACKAGE_NAME
+
 # Configuration - Replace these placeholders
-APP_NAME = "claude-jsonl-mcp"
-PACKAGE_NAME = "claude_jsonl_mcp"
 DEFAULT_PYTHON_VERSION = "3.12.3"
 
 # Python embeddable download URL pattern
@@ -45,21 +65,17 @@ UV_DOWNLOAD_URL = "https://github.com/astral-sh/uv/releases/latest/download/uv-x
 
 
 def get_version() -> str:
-    """Get version from package (__version__.py preferred, __init__.py fallback)."""
+    """Get version from package __init__.py."""
     try:
+        # Try to import and get version
         import importlib.util
 
         spec = importlib.util.find_spec(PACKAGE_NAME)
         if spec and spec.origin:
             init_file = Path(spec.origin)
-            # Prefer dedicated __version__.py if present.
-            version_file = init_file.parent / "__version__.py"
-            candidates = [version_file, init_file] if version_file.exists() else [init_file]
-            for src in candidates:
-                for line in src.read_text().splitlines():
-                    stripped = line.lstrip()
-                    if stripped.startswith("__version__") and "=" in stripped:
-                        return stripped.split("=", 1)[1].strip().strip("\"'")
+            for line in init_file.read_text().splitlines():
+                if line.startswith("__version__"):
+                    return line.split("=")[1].strip().strip("\"'")
     except Exception:
         pass
     return "0.0.0"
@@ -284,21 +300,37 @@ def create_launcher_scripts(dist_dir: Path) -> None:
     bootstrap = bin_dir / f"{APP_NAME}-bootstrap.bat"
     bootstrap.write_text(f"""\
 @echo off
-"%~dp0..\\python\\pythonw.exe" -m {PACKAGE_NAME}.daemon.bootstrap %*
+"%~dp0..\\python\\pythonw.exe" -m {PACKAGE_NAME}.lifecycle.bootstrap_daemon %*
 """)
 
     print(f"Created launchers in: {bin_dir}")
 
 
 def copy_installer_scripts(dist_dir: Path, scripts_dir: Path) -> None:
-    """Copy install/uninstall scripts to distribution."""
-    for script in ["install.bat", "uninstall.bat"]:
+    """Copy installer scripts to distribution.
+
+    The installer is a PACKAGE (scripts/installer/, v1.46.0 package
+    split) -- copy the whole directory, not a flat installer.py.
+    """
+    for script in ["setup.bat", "setup.sh", "uninstaller.py"]:
         src = scripts_dir / script
         if src.exists():
             shutil.copy(src, dist_dir / script)
             print(f"Copied: {script}")
         else:
             print(f"Warning: {script} not found in {scripts_dir}")
+
+    installer_pkg = scripts_dir / "installer"
+    if installer_pkg.is_dir():
+        shutil.copytree(
+            installer_pkg,
+            dist_dir / "installer",
+            ignore=shutil.ignore_patterns("__pycache__"),
+            dirs_exist_ok=True,
+        )
+        print("Copied: installer/ (package)")
+    else:
+        print(f"Warning: installer/ package not found in {scripts_dir}")
 
 
 def create_version_file(dist_dir: Path, version: str) -> None:
@@ -348,7 +380,7 @@ def main() -> None:
     parser.add_argument(
         "--scripts",
         type=Path,
-        help="Directory containing install.bat, uninstall.bat",
+        help="Directory containing setup.bat, installer.py",
     )
     parser.add_argument(
         "--no-uv",
@@ -438,7 +470,7 @@ def main() -> None:
     if not args.no_uv:
         print("  uv/         - uv package manager")
     print("  bin/        - Launcher scripts")
-    print("  install.bat - One-click installer")
+    print("  setup.bat   - Installer wrapper -> installer.py")
     print("  VERSION     - Version file")
 
 
